@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+*.sqlite*
+*.log
+.env*
+release/
+# Never commit credentials.
+client_secret*.json
+credentials.json
+credentials/
+

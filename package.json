@@ -1,0 +1,34 @@
+{
+  "name": "ai-chatroom",
+  "version": "0.1.3",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.19.0 <25"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "start": "node server/start.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/build-pwa.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "npm run build && npm test",
+    "spike": "node scripts/sqlite-spike.mjs",
+    "backup": "node scripts/backup.mjs",
+    "restore": "node scripts/restore.mjs"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/static": "10.1.6",
+    "fastify": "5.12.5",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "qrcode-generator": "2.0.4",
+    "typescript": "^5.9.3",
+    "vite": "8.3.4"
+  }
+}
