@@ -17,7 +17,7 @@ if(existsSync(base)||existsSync(runtimeOut))throw Error('release folder exists; 
 if(!existsSync(join(root,'dist','index.html')))throw Error('dist missing: run npm run build first');
 
 // what ships: the whole app (so Check.cmd and docs work) minus dependencies, build output folders and anything private
-const include=['server','scripts','dist','test','docs','templates','app','public','index.html','tsconfig.json','vite.config.js','package.json','package-lock.json','README.md','AGENTS.md','LICENSE'];
+const include=['server','scripts','dist','test','docs','templates','app','public','index.html','tsconfig.json','vite.config.js','package.json','package-lock.json','README.md','AGENTS.md','CHANGELOG.md','LICENSE'];
 const banned=[/client_secret/i,/\.sqlite(-wal|-shm)?$/i,/pairing-code\.txt$/i,/agent-token\.txt$/i,/agent-host\.log$/i,/(^|[\\/])\.env/i,/[\\/]data[\\/]/i,/\.dpapi$/i,/network\.json(\.before-.*)?$/i,/[\\/]node_modules[\\/]/];
 mkdirSync(out,{recursive:true});
 for(const item of include){const from=join(root,item);if(!existsSync(from))continue;cpSync(from,join(out,item),{recursive:true,filter:src=>{const rel=relative(root,src);return !banned.some(b=>b.test(rel))}})}

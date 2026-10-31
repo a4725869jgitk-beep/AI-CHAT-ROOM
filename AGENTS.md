@@ -15,7 +15,7 @@ For AI coding agents modifying this repository. (Installing or operating it for 
 |---|---|
 | `server/app.mjs` | HTTP routes: pairing/devices, rooms, turns (streaming via SSE), members, memory, snapshots, models |
 | `server/store.mjs` | SQLite schema + additive migrations; member directory helpers; app name |
-| `server/providers/` | User-added models: `models.mjs` (model rows, validation, history, examples), `ledger.mjs` (usage, limits, top-ups, reservations), `keys.mjs` (DPAPI key store), `http-connector.mjs` (OpenAI-compatible streaming), `cli-connector.mjs` (Claude Code / Grok CLI), `messages.mjs` (prompt assembly), `index.mjs` (wiring + resolver) |
+| `server/providers/` | User-added models: `models.mjs` (model rows, validation, history, examples), `ledger.mjs` (usage, limits, top-ups, reservations), `keys.mjs` (DPAPI key store), `http-connector.mjs` (OpenAI-compatible streaming), `cli-connector.mjs` (Claude Code / Grok CLI / Codex CLI; a reply ends at the CLI's final event), `messages.mjs` (prompt assembly), `index.mjs` (wiring + resolver) |
 | `server/connectors/router.mjs` | Routes a member's turn to the mock or to the model's connector; per-model queue |
 | `server/system/` | Backups/restore, personas (versioned), member contexts (multi-file import), media, rooms lifecycle, memory batches, transcript export |
 | `server/security/` | Local sessions, Windows DPAPI vault |
@@ -31,11 +31,12 @@ For AI coding agents modifying this repository. (Installing or operating it for 
 3. **Models are not tied to members.** A member's `config.provider` is a model id (or `mock`); the model row decides the model id and billing.
 4. **Secrets never travel through the UI, the API or chat.** API keys are entered only in `Setup-Providers.cmd` (which reads the model list read-only from the database), encrypted with DPAPI, never backed up. Personas/memory reject secret-looking text.
 5. **Real models need the local owner.** Adding, editing, topping up and assigning models require a loopback owner (the host's own window or `Agent.cmd`). Limits are the owner's choice per model (none / monthly USD with prices / calls per day or month) and are enforced before sending; top-ups only extend the current period. Phones need the model's explicit permission plus a first successful host send.
-6. **No silent retries or fallbacks.** Priced requests reserve the worst-case cost before sending; failures map to fixed error codes (`app/error-text.ts` explains each in Chinese; `docs/TROUBLESHOOTING.md` lists them all — a test keeps them in sync).
-7. **Loopback only.** The server binds 127.0.0.1; remote access is via a private HTTPS proxy (Tailscale Serve) plus an exact origin allowlist (`network.json` / `CHATROOM_ORIGINS`). External model URLs must be HTTPS; plain HTTP is allowed only for loopback model servers.
-8. **Local agent access is loopback-only and revocable.** `Agent.cmd` authenticates with a per-run token (`<data>/agent-token.txt`, `x-agent-token` header) that is refused from any proxy or non-loopback address; it acts as the owner device `local-agent`, which the owner can revoke and only a human owner can re-allow. The CLI must never gain a way to enter API keys. Its stdout stays one ASCII-only JSON line.
-9. **Prompt cache friendliness.** `messages.mjs` orders stable parts first (rules → persona → imported context → memory → conversation); the app name is never part of prompts. The imported-context window only changes when the owner imports.
-10. **Docs are part of the product.** Every `Agent.cmd` command, every `.cmd` launcher and every error code must be documented (`test/docs.test.mjs`).
+6. **Bounded turns.** Group rounds run members one after another; 自動接話 (`followUp` on a message) adds at most 6 more replies inside the same turn, stops on cancel or on a failed reply, and only uses members that this device could have sent to directly. Independent rounds never chain.
+7. **No silent retries or fallbacks.** Priced requests reserve the worst-case cost before sending; failures map to fixed error codes (`app/error-text.ts` explains each in Chinese; `docs/TROUBLESHOOTING.md` lists them all — a test keeps them in sync).
+8. **Loopback only.** The server binds 127.0.0.1; remote access is via a private HTTPS proxy (Tailscale Serve) plus an exact origin allowlist (`network.json` / `CHATROOM_ORIGINS`). External model URLs must be HTTPS; plain HTTP is allowed only for loopback model servers.
+9. **Local agent access is loopback-only and revocable.** `Agent.cmd` authenticates with a per-run token (`<data>/agent-token.txt`, `x-agent-token` header) that is refused from any proxy or non-loopback address; it acts as the owner device `local-agent`, which the owner can revoke and only a human owner can re-allow. The CLI must never gain a way to enter API keys. Its stdout stays one ASCII-only JSON line.
+10. **Prompt cache friendliness.** `messages.mjs` orders stable parts first (rules → persona → imported context → memory → conversation); the app name is never part of prompts. The imported-context window only changes when the owner imports.
+11. **Docs are part of the product.** Every `Agent.cmd` command, every `.cmd` launcher and every error code must be documented (`test/docs.test.mjs`).
 
 ## Packaging
 

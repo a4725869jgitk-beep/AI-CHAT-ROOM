@@ -10,7 +10,7 @@ AI聊天室 **沒有預設的模型**。每一個模型都由使用者自己加�
 |---|---|---|---|
 | **API（OpenAI 相容）** | DeepSeek、Gemini、OpenRouter（含 Qwen、Llama 等開源模型）、OpenAI API、其他相容服務 | 該服務的 API key | 依 token 計費，帳單在服務商那邊 |
 | **API・本機開源模型** | Ollama、LM Studio、vLLM 等在自己電腦上跑的模型 | 先安裝並啟動本機服務，不需要 key | 不另外花錢（用自己的電腦算） |
-| **官方 CLI（訂閱）** | Claude Code（`claude`）、Grok CLI（`grok`，實驗性） | 安裝官方 CLI 並用自己的訂閱帳號登入 | 用掉訂閱額度，不另外計費 |
+| **官方 CLI（訂閱）** | Claude Code（`claude`）、Grok CLI（`grok`，實驗性）、Codex CLI（`codex`，用 ChatGPT 方案） | 安裝官方 CLI 並用自己的訂閱帳號登入 | 用掉訂閱額度，不另外計費 |
 
 ChatGPT Plus／Pro 這類**聊天訂閱不能拿來接 API**；要用 OpenAI 的模型，請到 platform.openai.com 另外申請 API key（API 計費和訂閱是分開的）。
 
@@ -42,6 +42,7 @@ ChatGPT Plus／Pro 這類**聊天訂閱不能拿來接 API**；要用 OpenAI 的
 | LM Studio（本機） | `http://127.0.0.1:1234/v1` | LM Studio「Developer／Local Server」頁顯示的 ID | 不需要；先載入模型並開啟 Local Server |
 | Claude（訂閱） | （官方 CLI）`claude` | `sonnet`、`opus`、`haiku` | 不需要 key；安裝 Claude Code，在一般終端機執行 `claude` 然後 `/login` |
 | Grok（訂閱，實驗性） | （官方 CLI）`grok` | `default` | 不需要 key；安裝 Grok CLI 並 `grok login` |
+| ChatGPT（Codex CLI，訂閱） | （官方 CLI）`codex` | `default`（由 Codex 決定），或你的 ChatGPT 方案可用的模型 ID | 不需要 key；`Setup-Providers.cmd` 選 `3` → `3`（codex）登記，找不到可直接下載官方版，並用 ChatGPT 帳號登入（`codex login`）。登入由 Codex 自己續期 |
 
 模型 ID 和價格常常更新，**一律以服務商官網為準**。
 
@@ -55,7 +56,10 @@ ChatGPT Plus／Pro 這類**聊天訂閱不能拿來接 API**；要用 OpenAI 的
 - key 用 Windows DPAPI 加密保存，只有同一個 Windows 帳號能解開；**不會**放進備份
 - 換 key：再選 `1` 輸入新的（舊的加密檔保留不刪）
 - 停用 key：選 `2`（加密檔保留；也建議到服務商網站撤銷）
-- 官方 CLI：選 `3` 登記 `claude.exe`／`grok.exe` 的位置（要先安裝並登入）
+- 官方 CLI：選 `3` 登記 `claude.exe`／`grok.exe`／`codex.exe` 的位置（要先安裝並登入）
+  - **Codex**（用 ChatGPT 方案）：選 `3` → `3`。會自動找 PATH、npm 全域安裝、之前在這裡下載過的 `codex.exe`；找不到時輸入 `D`，再輸入 `INSTALL_CODEX`，就會從 npm 官方套件庫下載最新的 Windows 版（約 180 MB，下載後核對官方 sha512，放在資料夾旁的 `tools\codex\版本`）。畫面會顯示登入狀態；還沒用 ChatGPT 登入時可輸入 `LOGIN` 開瀏覽器登入（和 Codex App 共用同一個登入）
+  - Codex 在本 App 只做純聊天：關掉指令、網路搜尋、圖片和子代理，不讀你自己的 Codex 設定，在空資料夾唯讀、不留紀錄執行；成員的人格會取代 Codex 原本「寫程式助手」的指示。若出現 `PROVIDER_CLI_INSTRUCTIONS_REJECTED`，重新登記時選「相容模式」（人格改放在訊息前面）
+  - 下載或解開失敗時，黑色視窗會顯示 `FAIL CODEX_DOWNLOAD_FAILED`（連不到 npm 官方套件庫）、`FAIL CODEX_INTEGRITY_MISMATCH`（下載內容和官方 sha512 不符，不會解開）或 `FAIL CODEX_UNPACK_FAILED`（Windows 的 tar 解不開）；可以稍後再試，或改用 `npm install -g @openai/codex` 自行安裝後再登記
 
 ## 4. 使用上限（每個模型自己選）
 

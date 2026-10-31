@@ -34,12 +34,16 @@ export function createProviderServices({store,dataDir,keys,registry,fetchImpl,sp
  }
  // Called before a turn is created, so a refused turn leaves nothing behind.
  function checkTurn(configs,{localOwner}){
-  for(const c of Object.values(configs)){
+  const blocked=[];
+  for(const [member,c] of Object.entries(configs)){
    if(c.provider==='mock')continue;
    const m=models.get(c.provider);if(!m)throw fail('MODEL_NOT_FOUND',404);
    if(m.archived)throw fail('MODEL_ARCHIVED');if(m.paused)throw fail('MODEL_PAUSED');
-   if(!localOwner&&(!m.allow_phones||!models.firstSendDone(m.id)))throw fail('PROVIDER_LOCAL_OWNER_ONLY',403);
+   // Name every member that blocks a phone turn, and why, instead of only the first refusal.
+   if(!localOwner){const who=`${store.one('SELECT name FROM characters WHERE id=?',member)?.name||'成員'}（${m.label}）`;
+    if(!m.allow_phones)blocked.push(`${who}：還沒勾選「允許已配對的手機」`);else if(!models.firstSendDone(m.id))blocked.push(`${who}：已允許手機，但要先在主機成功送出一次`)}
   }
+  if(blocked.length)throw Object.assign(fail('PROVIDER_LOCAL_OWNER_ONLY',403),{detail:blocked.join('；')});
  }
  return {models,ledger,keys,registry,connector,view,checkTurn};
 }

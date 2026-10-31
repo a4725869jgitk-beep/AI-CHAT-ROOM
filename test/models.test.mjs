@@ -1,7 +1,8 @@
 // AI聊天室 0.1.3: every model connection is added by the owner (no presets), with an optional usage limit.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,readdir} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EventEmitter} from 'node:events';
@@ -142,11 +143,11 @@ test('HTTP connector: HTTP errors map to fixed codes and cost nothing; mid-strea
  const colon=new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>sse([delta(':'),delta(' 聽得到'),delta('：好'),...done()])});assert.equal(await run(colon),'聽得到：好','a stray leading colon is dropped from the first chunk only');
 });
 
-function fakeChild(lines,{code=0,delay=5}={}){
+function fakeChild(lines,{code=0,delay=5,closeAfter=null}={}){
  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.killed=false;
  child.kill=()=>{child.killed=true;setImmediate(()=>child.emit('close',null));return true};
  let input='';child.stdin.on('data',d=>input+=d);child.input=()=>input;
- setTimeout(()=>{for(const l of lines)child.stdout.write(typeof l==='string'?l:JSON.stringify(l)+'\n');setTimeout(()=>{if(!child.killed)child.emit('close',code)},delay)},delay);
+ setTimeout(()=>{for(const l of lines)child.stdout.write(typeof l==='string'?l:JSON.stringify(l)+'\n');const closing=setTimeout(()=>{if(!child.killed)child.emit('close',code)},closeAfter??delay);if(closeAfter)closing.unref()},delay);
  return child;
 }
 test('CLI connector: claude runs tool-less in a sandbox with the API-key env stripped; grok gets the persona in the prompt; failures are fixed codes',async t=>{
@@ -177,7 +178,7 @@ test('CLI connector: claude runs tool-less in a sandbox with the API-key env str
 test('chat messages: own replies are assistant turns, other members are labelled, roles alternate, memory goes to system',()=>{
  const m=chatMessages({messages:[{author_type:'user',body:'大家好'},{author_type:'assistant',character_id:'blue',body:'我是測試藍'},{author_type:'assistant',character_id:'m-a',body:'我是測試黃'},{author_type:'user',body:'再說一次'}],memberNames:{blue:{marker:'🔵',name:'測試藍'}},memory:[{title:'喜好',detail:'喜歡貓'}]},character);
  assert.equal(m[0].role,'system');assert.match(m[0].content,/你是測試黃/);assert.match(m[0].content,/喜好：喜歡貓/);
- assert.deepEqual(m.slice(1).map(x=>x.role),['user','assistant','user']);assert.equal(m[1].content,'大家好\n\n【測試藍】我是測試藍');
+ assert.deepEqual(m.slice(1).map(x=>x.role),['user','assistant','user']);assert.equal(m[1].content,'【使用者】大家好\n\n【測試藍】我是測試藍','the owner is labelled too, so nobody mixes up who said what');
 });
 
 test('provider key round-trips through the real CredentialVault',async()=>{
@@ -230,7 +231,7 @@ test('app: the owner adds a model on the host, assigns it, a member replies thro
  // Phones: refused until the owner allows them on this model.
  const code=(await post('/api/devices/code',{})).json().code,phone=await f.app.inject({method:'POST',url:'/api/pair',headers:{origin:'https://phone.example',host:'phone.example'},payload:{code,label:'Phone'}});
  const ph={cookie:phone.headers['set-cookie'].split(';')[0],origin:'https://phone.example',host:'phone.example','x-chatroom-action':'1'};
- assert.match((await post(`/api/rooms/${room.id}/messages`,{body:'手機',clientMsgId:'p1',members:['blue']},ph)).json().message,/PROVIDER_LOCAL_OWNER_ONLY/);
+ assert.match((await post(`/api/rooms/${room.id}/messages`,{body:'手機',clientMsgId:'p1',members:['blue']},ph)).json().message,/^PROVIDER_LOCAL_OWNER_ONLY：測試藍（.+）：還沒勾選「允許已配對的手機」$/,'the refusal names the member and the reason');
  assert.equal((await post(`/api/models/${m.id}`,{allowPhones:true})).json().allowPhones,true);
  assert.equal((await post(`/api/rooms/${room.id}/messages`,{body:'手機',clientMsgId:'p2',members:['blue']},ph)).statusCode,200,'allowed after a successful host send');
  assert.equal((await post(`/api/models/${m.id}/archive`,{confirmation:'nope'})).json().message,'MODEL_CONFIRMATION_REQUIRED');
@@ -240,4 +241,46 @@ test('app: the owner adds a model on the host, assigns it, a member replies thro
  const listed=readModels(join(root,'chatroom.sqlite'));assert.deepEqual(listed.map(x=>x.id),[m.id]);assert.deepEqual(listed[0].users,['測試藍']);
  assert.match(describeModel(listed[0],{[m.id]:{present:true,hint:'…aaaa'}},{}),/DeepSeek · https:\/\/api\.deepseek\.com · deepseek-flash · key 已設定 …aaaa · 成員：測試藍/);
  assert.equal(readModels(join(root,'missing.sqlite')),null);
+});
+
+// A Claude reply is finished at the "result" event even when the CLI process does not exit (it used to sit at
+// 「正在準備回覆…」 until the round was cancelled); text without partial deltas comes from the result or assistant event.
+test('CLI connector: Claude finishes on the result event and a lingering process is stopped afterwards',async t=>{
+ const {models,ledger}=await setup(t);const dir=await tmp(),exe=join(dir,'claude.exe');await writeFile(exe,'x');const registry=new CliRegistry({directory:dir});await registry.set('claude',exe);
+ const cm=models.add({kind:'cli',label:'Claude',cli:'claude',model:'opus'},'o');let child;
+ const c=new CliConnector(cm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:30,spawnImpl:()=>child=fakeChild([{type:'result',is_error:false,result:'對了一半。'}],{closeAfter:60000})});
+ const started=Date.now();assert.equal(await drain(c.send(ctx(),{character,config:c.validate()})),'對了一半。');assert.ok(Date.now()-started<2000,'does not wait for the process to exit');
+ await new Promise(r=>setTimeout(r,80));assert.equal(child.killed,true);assert.deepEqual((await readdir(join(dir,'claude'))).filter(f=>f.startsWith('system-')),[]);
+ const viaAssistant=new CliConnector(cm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:()=>fakeChild([{type:'assistant',message:{content:[{type:'text',text:'從 assistant 事件'}]}},{type:'result',is_error:false}],{closeAfter:60000})});
+ assert.equal(await drain(viaAssistant.send(ctx(),{character,config:{}})),'從 assistant 事件');
+});
+test('CLI connector: Codex CLI on the ChatGPT plan — tool-less, read-only, persona as model instructions, no API-key fallback',async t=>{
+ const {models,ledger}=await setup(t);const dir=await tmp(),exe=join(dir,'codex.exe');await writeFile(exe,'x');const registry=new CliRegistry({directory:dir});
+ await assert.rejects(registry.set('codex',join(dir,'codex.cmd')),/PROVIDER_CLI_PATH_INVALID/);await registry.set('codex',exe);
+ assert.ok(MODEL_EXAMPLES.some(e=>e.cli==='codex'),'the form offers a Codex example');
+ const xm=models.add({kind:'cli',label:'ChatGPT（Codex）',cli:'codex',model:'default'},'o');
+ const lines=[{type:'thread.started',thread_id:'x'},{type:'error',message:'Reconnecting... 1/5'},{type:'item.completed',item:{id:'r',type:'reasoning',text:'想一下'}},{type:'item.completed',item:{id:'a',type:'agent_message',text:'我在。'}},{type:'turn.completed',usage:{input_tokens:900,cached_input_tokens:800,output_tokens:4}}];
+ let spawned,prompt='';const c=new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(file,args,opts)=>{spawned={file,args,opts,ch:fakeChild(lines,{closeAfter:60000})};const f=args.find(a=>a.startsWith('model_instructions_file='));if(f)prompt=readFileSync(JSON.parse(f.slice(24)),'utf8');return spawned.ch}});
+ process.env.OPENAI_API_KEY='x';process.env.CODEX_API_KEY='x';t.after(()=>{delete process.env.OPENAI_API_KEY;delete process.env.CODEX_API_KEY});
+ let usage;assert.equal(await drain(c.send(ctx('今天好嗎'),{character,config:c.validate(),onUsage:u=>usage=u})),'我在。');
+ const a=spawned.args;assert.equal(a[0],'exec');assert.ok(a.includes('--json')&&a.includes('--ephemeral')&&a.includes('--ignore-user-config')&&a.includes('--skip-git-repo-check'));
+ assert.equal(a[a.indexOf('--sandbox')+1],'read-only');assert.equal(a[a.indexOf('-C')+1],join(dir,'codex'));assert.ok(!a.includes('-m'),'model "default" leaves the choice to Codex');assert.equal(a.at(-1),'-');
+ for(const off of ['features.shell_tool=false','web_search="disabled"','include_environment_context=false'])assert.ok(a.includes(off),off);
+ assert.match(prompt,/你是測試黃。/);assert.match(spawned.ch.input(),/【使用者】今天好嗎/);assert.ok(!('OPENAI_API_KEY' in spawned.opts.env)&&!('CODEX_API_KEY' in spawned.opts.env));assert.equal(usage.cachedTokens,800);
+ await assert.rejects(drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:()=>fakeChild([{type:'turn.failed',error:{message:'Not logged in. Run codex login.'}}],{code:1})}).send(ctx(),{character,config:{}})),/PROVIDER_CLI_NOT_LOGGED_IN/);
+ await registry.set('codex',exe,{compat:true});let compat;
+ assert.equal(await drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(f,args)=>{compat={args,ch:fakeChild(lines)};return compat.ch}}).send(ctx('嗨'),{character,config:{}})),'我在。');
+ assert.ok(!compat.args.some(x=>x.startsWith('model_instructions_file=')));assert.match(compat.ch.input(),/你是測試黃。[\s\S]*嗨/);
+ assert.equal(cliErrorCode('Instructions are not valid',true),'PROVIDER_CLI_INSTRUCTIONS_REJECTED');
+});
+test('Setup-Providers: the Codex download is checked against the registry sha512 before anything is unpacked',async t=>{
+ const {downloadCodex,CODEX_EXE}=await import('../scripts/provider-setup.mjs');const dir=await tmp();const body=Buffer.from('fake tarball');
+ const integrity='sha512-'+(await import('node:crypto')).createHash('sha512').update(body).digest('base64');
+ const reg={'https://registry.npmjs.org/@openai%2fcodex/latest':{version:'9.9.9'},'https://registry.npmjs.org/@openai%2fcodex/9.9.9-win32-x64':{dist:{tarball:'https://registry.npmjs.org/@openai/codex/-/codex-9.9.9-win32-x64.tgz',integrity}}};
+ const fetchImpl=async url=>url.endsWith('.tgz')?new Response(body):new Response(JSON.stringify(reg[url]));const quiet=()=>{};
+ assert.equal(await downloadCodex(dir,{fetchImpl,log:quiet,confirm:async()=>false}),null,'nothing is downloaded without INSTALL_CODEX');
+ const exe=await downloadCodex(dir,{fetchImpl,log:quiet,confirm:async()=>true,unpack:async(tgz,work)=>{await mkdir(join(work,...CODEX_EXE.slice(0,-1)),{recursive:true});await writeFile(join(work,...CODEX_EXE),'x');return true}});
+ assert.equal(exe,join(dir,'9.9.9',...CODEX_EXE));
+ const tampered=async url=>url.endsWith('.tgz')?new Response(Buffer.from('other bytes')):new Response(JSON.stringify(reg[url]));
+ await assert.rejects(downloadCodex(await tmp(),{fetchImpl:tampered,log:quiet,confirm:async()=>true,unpack:async()=>true}),/CODEX_INTEGRITY_MISMATCH/);
 });

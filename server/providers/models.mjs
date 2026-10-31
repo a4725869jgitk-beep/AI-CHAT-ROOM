@@ -3,7 +3,7 @@
 //   api — any OpenAI-compatible /chat/completions endpoint (DeepSeek, Gemini, OpenRouter, a local Ollama /
 //         LM Studio / vLLM server …). The API key, when the endpoint needs one, is typed only in
 //         Setup-Providers.cmd and kept DPAPI-encrypted; a model may reuse another model's key.
-//   cli — an official command-line client the owner is signed in to (Claude Code, Grok CLI).
+//   cli — an official command-line client the owner is signed in to (Claude Code, Grok CLI, Codex CLI).
 // Usage limits are an owner choice per model: none, a monthly USD budget (needs prices; can be topped up)
 // or a call count per day / per month (can be topped up). Nothing here is ever deleted: models are
 // archived, and every change is appended to model_history.
@@ -16,7 +16,7 @@ export const MODEL_ID=/^[a-z0-9][a-z0-9-]{1,40}$/;
 const LABEL_BAD=/[\x00-\x1f<>]/;
 const API_MODEL=/^[A-Za-z0-9._:/@+-]{1,120}$/;
 const CLI_MODEL=/^[A-Za-z0-9._:-]{1,80}$/;
-export const CLIS=Object.freeze(['claude','grok']);
+export const CLIS=Object.freeze(['claude','grok','codex']);
 const LOOPBACK=new Set(['localhost','127.0.0.1','[::1]','::1']);
 
 // Form fill-ins only (no prices: they change; the owner copies them from the provider's page).
@@ -27,7 +27,8 @@ export const MODEL_EXAMPLES=Object.freeze([
  {example:'ollama',label:'Ollama（本機）',kind:'api',baseUrl:'http://127.0.0.1:11434/v1',model:'qwen2.5:7b',keyMode:'none',note:'先安裝 Ollama 並 ollama pull 模型；完全在自己電腦上執行，不需要 key'},
  {example:'lmstudio',label:'LM Studio（本機）',kind:'api',baseUrl:'http://127.0.0.1:1234/v1',model:'local-model',keyMode:'none',note:'在 LM Studio 載入模型並開啟 Local Server；模型 ID 看它的 Server 頁'},
  {example:'claude',label:'Claude（訂閱）',kind:'cli',cli:'claude',model:'sonnet',note:'安裝官方 Claude Code 並以訂閱帳號登入；Setup-Providers.cmd 選 3 登記'},
- {example:'grok',label:'Grok（訂閱，實驗性）',kind:'cli',cli:'grok',model:'default',note:'安裝官方 Grok CLI 並 grok login；Setup-Providers.cmd 選 3 登記'}
+ {example:'grok',label:'Grok（訂閱，實驗性）',kind:'cli',cli:'grok',model:'default',note:'安裝官方 Grok CLI 並 grok login；Setup-Providers.cmd 選 3 登記'},
+ {example:'codex',label:'ChatGPT（Codex CLI，訂閱）',kind:'cli',cli:'codex',model:'default',note:'用 ChatGPT 方案：Setup-Providers.cmd 選 3 → codex（找不到可直接下載官方版）並用 ChatGPT 登入；模型 ID 填 default 由 Codex 決定，或填方案可用的模型 ID'}
 ]);
 
 // Old builds had a fixed list; a connection the owner had ENABLED there becomes a model with the same id

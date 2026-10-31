@@ -7,7 +7,9 @@ import {createInterface} from 'node:readline/promises';
 import {stdin,stdout} from 'node:process';
 import {join,resolve} from 'node:path';
 import {existsSync} from 'node:fs';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {stat,mkdir,writeFile,rename,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {ProviderKeyStore} from '../server/providers/keys.mjs';
 import {CliRegistry,cleanEnv} from '../server/providers/cli-connector.mjs';
@@ -32,7 +34,7 @@ export function describeModel(m,keyStatus,cli,all=[]){
  return `${m.label}${m.paused?'（暫停中）':''} · ${m.kind==='cli'?m.cli+' CLI':m.base_url} · ${m.model} · ${state} · ${who}`;
 }
 
-const run=(file,args)=>new Promise(res=>execFile(file,args,{windowsHide:true,timeout:30000,env:cleanEnv()},(err,out,errOut)=>res({ok:!err,out:String(out||'').trim(),err:String(errOut||'').trim()})));
+const run=(file,args,timeout=30000)=>new Promise(res=>execFile(file,args,{windowsHide:true,timeout,env:cleanEnv()},(err,out,errOut)=>res({ok:!err,out:String(out||'').trim(),err:String(errOut||'').trim()})));
 function hidden(question){
  return new Promise((resolve,reject)=>{
   stdout.write(question);let value='';
@@ -48,6 +50,51 @@ function hidden(question){
  });
 }
 const ask=async q=>{const r=createInterface({input:stdin,output:stdout});try{return (await r.question(q)).trim()}finally{r.close()}};
+const exists=async p=>!!(await stat(p).catch(()=>null))?.isFile();
+const sys32=f=>join(process.env.SystemRoot||'C:\\Windows','System32',f);
+export const CODEX_EXE=['package','vendor','x86_64-pc-windows-msvc','bin','codex.exe'];
+// Places the official Codex CLI is usually found: PATH, an npm global install, or an earlier download made here.
+async function codexCandidates(toolsDir){
+ const out=[];const add=async p=>{if(p&&!out.includes(p)&&await exists(p))out.push(p)};
+ const where=await run(sys32('where.exe'),['codex.exe']);
+ if(where.ok)for(const f of where.out.split(/\r?\n/).map(x=>x.trim()).filter(x=>/\.exe$/i.test(x)))await add(f);
+ if(process.env.APPDATA){const g=join(process.env.APPDATA,'npm','node_modules','@openai');
+  await add(join(g,'codex','node_modules','@openai','codex-win32-x64','vendor','x86_64-pc-windows-msvc','bin','codex.exe'));
+  await add(join(g,'codex-win32-x64','vendor','x86_64-pc-windows-msvc','bin','codex.exe'))}
+ for(const v of (await readdir(toolsDir).catch(()=>[])).sort().reverse())await add(join(toolsDir,v,...CODEX_EXE));
+ return out;
+}
+// Downloads the official Codex CLI for Windows from the npm registry (the package `npm install -g @openai/codex`
+// installs), checks the registry's sha512 integrity and unpacks it into a new folder next to the data folder.
+export async function downloadCodex(toolsDir,{fetchImpl=fetch,confirm=async()=>false,log=console.log,unpack}={}){
+ const bad=code=>Object.assign(Error(code),{code});
+ const get=async url=>{const r=await fetchImpl(url);if(!r.ok)throw bad('CODEX_DOWNLOAD_FAILED');return r};
+ log('正在查詢 npm 官方套件庫上最新的 Codex CLI…');
+ const ver=String((await (await get('https://registry.npmjs.org/@openai%2fcodex/latest')).json()).version||'');
+ if(!/^\d+\.\d+\.\d+$/.test(ver))throw bad('CODEX_DOWNLOAD_FAILED');
+ const meta=await (await get(`https://registry.npmjs.org/@openai%2fcodex/${ver}-win32-x64`)).json(),tarball=String(meta.dist?.tarball||''),integrity=String(meta.dist?.integrity||'');
+ if(!tarball.startsWith('https://registry.npmjs.org/@openai/codex/-/')||!integrity.startsWith('sha512-'))throw bad('CODEX_DOWNLOAD_FAILED');
+ const dest=join(toolsDir,ver),exe=join(dest,...CODEX_EXE);
+ if(await exists(exe)){log(`已經下載過 Codex CLI ${ver}：${exe}`);return exe}
+ const mb=meta.dist?.unpackedSize?Math.round(meta.dist.unpackedSize/1048576):null;
+ log(`將下載 OpenAI 官方 Codex CLI ${ver}（Windows x64，下載約 180 MB${mb?`，解開後約 ${mb} MB`:''}），放到：\n  ${dest}\n來源：${tarball}`);
+ if(!await confirm()){log('已取消。');return null}
+ const body=Buffer.from(await (await get(tarball)).arrayBuffer());
+ if('sha512-'+createHash('sha512').update(body).digest('base64')!==integrity)throw bad('CODEX_INTEGRITY_MISMATCH');
+ log('PASS 下載完成，sha512 與官方套件庫一致。正在解開…');
+ const work=dest+'.partial-'+Date.now();await mkdir(work,{recursive:true});const tgz=join(work,'codex.tgz');await writeFile(tgz,body);
+ const ok=unpack?await unpack(tgz,work):(await run(sys32('tar.exe'),['-xzf',tgz,'-C',work],600000)).ok;
+ if(!ok||!await exists(join(work,...CODEX_EXE)))throw bad('CODEX_UNPACK_FAILED');
+ await rename(work,dest);log(`PASS 已解開到 ${dest}（壓縮檔留在資料夾裡，不刪除）`);return exe;
+}
+async function checkCodex(exe){
+ const st=await run(exe,['login','status']),text=(st.out+'\n'+st.err).trim();console.log('Codex 登入狀態：'+(text||'無法讀取'));
+ if(/api key/i.test(text))console.log('注意：Codex 目前是用 API key 登入，會改走付費 API。請在 PowerShell 執行 codex logout，再用 codex login 以 ChatGPT 帳號登入。');
+ else if(!/chatgpt/i.test(text)&&await ask('還沒以 ChatGPT 登入。輸入 LOGIN 現在開啟 Codex 登入（會開瀏覽器，用你的 ChatGPT 帳號登入；Enter 略過）：')==='LOGIN'){
+  await new Promise(res=>{const c=spawn(exe,['login'],{stdio:'inherit',env:cleanEnv(),windowsHide:false});c.on('close',res);c.on('error',res)});
+  const again=await run(exe,['login','status']);console.log('Codex 登入狀態：'+((again.out+'\n'+again.err).trim()||'無法讀取'));
+ }
+}
 
 async function main(){
  if(process.platform!=='win32'){console.error('FAIL WINDOWS_DPAPI_REQUIRED');process.exit(1)}
@@ -83,15 +130,23 @@ async function main(){
   const out=await keys.clear(pick.id);console.log(out.cleared?'PASS App 不再使用這把 key（加密檔案保留，不刪除）。也建議到服務商網站撤銷它。':'這把 key 本來就沒有設定。');
  }
  async function registerCli(){
-  const cli=await ask('登記哪個官方 CLI？1=claude  2=grok（Enter 取消）：');const name=cli==='1'?'claude':cli==='2'?'grok':null;if(!name){console.log('已取消。');return}
-  const where=await run(join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'),[name+'.exe']);
-  const found=where.ok?where.out.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.exe$/i.test(s)):[];
-  if(!found.length){console.log(`找不到 ${name}.exe。請先安裝官方 CLI（${name==='claude'?'Claude Code':'Grok CLI'}），並在一般終端機用 ${name==='claude'?'claude 然後 /login':'grok login'} 登入你的訂閱帳號，再回來登記。`);return}
+  const cli=await ask('登記哪個官方 CLI？1=claude  2=grok  3=codex（ChatGPT 方案）（Enter 取消）：');const name={1:'claude',2:'grok',3:'codex'}[cli]||null;if(!name){console.log('已取消。');return}
+  const toolsDir=join(dataDir,'..','tools','codex');let found;
+  if(name==='codex')found=await codexCandidates(toolsDir);
+  else{const where=await run(sys32('where.exe'),[name+'.exe']);found=where.ok?where.out.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.exe$/i.test(s)):[]}
+  if(!found.length&&name!=='codex'){console.log(`找不到 ${name}.exe。請先安裝官方 CLI（${name==='claude'?'Claude Code':'Grok CLI'}），並在一般終端機用 ${name==='claude'?'claude 然後 /login':'grok login'} 登入你的訂閱帳號，再回來登記。`);return}
   found.forEach((f,i)=>console.log(`  ${i+1}. ${f}`));
-  const pick=found[Number(await ask('選擇要登記的路徑編號（Enter 取消）：'))-1];if(!pick){console.log('已取消。');return}
+  if(name==='codex')console.log(`  D. 從 npm 官方套件庫下載最新版 Codex CLI${found.length?'（更新）':''}`);
+  const answer=await ask(found.length?'選擇要登記的路徑編號（Enter 取消）：':'找不到 codex.exe。輸入 D 下載官方 Codex CLI（Enter 取消）：');
+  let pick=found[Number(answer)-1];
+  if(name==='codex'&&/^d$/i.test(answer))pick=await downloadCodex(toolsDir,{confirm:async()=>await ask('輸入 INSTALL_CODEX 開始下載（Enter 取消）：')==='INSTALL_CODEX'});
+  if(!pick){console.log('已取消。');return}
   const ver=await run(pick,['--version']);console.log('版本：'+(ver.out||ver.err||'無法讀取'));
   if(name==='claude'){const st=await run(pick,['auth','status','--text']);console.log('登入狀態：\n'+(st.out||st.err||'無法讀取'));if(!/claude\.ai|subscription|訂閱|Pro|Max/i.test(st.out))console.log('注意：看起來不是以 Claude 訂閱登入。App 會移除 ANTHROPIC_API_KEY 等環境變數，避免改走 API 計費；請先用 claude 然後 /login 以訂閱帳號登入。')}
-  await registry.set(name,pick);console.log(`PASS 已登記 ${name}：${pick}`);
+  let options={};
+  if(name==='codex'){await checkCodex(pick);options.compat=/^c$/i.test(await ask('人格指示：Enter=標準（建議，以成員人格取代 Codex 的寫程式指示）  C=相容模式（只有出現 PROVIDER_CLI_INSTRUCTIONS_REJECTED 時才用）：'))}
+  await registry.set(name,pick,options);console.log(`PASS 已登記 ${name}：${pick}${options.compat?'（相容模式）':''}`);
+  if(name==='codex')console.log('下一步：回 App「模型連線」→「加入模型」→ 範例選「ChatGPT（Codex CLI，訂閱）」，再指定給成員。登入由 Codex 自己續期。');
  }
  console.log('AI聊天室 · 模型 key 與官方 CLI 設定\n只保存 key 與 CLI 位置，不會送出任何模型請求、不會扣款。絕對不要把 key 貼到聊天裡。');
  while(true){

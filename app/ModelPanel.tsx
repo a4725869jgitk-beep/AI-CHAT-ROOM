@@ -48,8 +48,8 @@ function ModelForm({initial,examples,keyModels,editing,onDone,onCancel}:{initial
     <label>輸入<input value={d.priceIn} inputMode="decimal" onChange={e=>set({priceIn:e.target.value})}/></label><label>輸出<input value={d.priceOut} inputMode="decimal" onChange={e=>set({priceOut:e.target.value})}/></label><label>快取命中輸入（沒有就留空）<input value={d.priceCached} inputMode="decimal" onChange={e=>set({priceCached:e.target.value})}/></label>
     <small>照服務商官網的價格填，用來估算花費。實際扣款以服務商帳單為準。</small></details>
   </>:<>
-   <label>官方 CLI<select value={d.cli} onChange={e=>set({cli:e.target.value})}><option value="claude">Claude Code（claude）</option><option value="grok">Grok CLI（grok，實驗性）</option></select></label>
-   <label>模型<input value={d.model} onChange={e=>set({model:e.target.value})} placeholder={d.cli==='claude'?'sonnet、opus、haiku':'default'}/></label>
+   <label>官方 CLI<select value={d.cli} onChange={e=>set({cli:e.target.value})}><option value="claude">Claude Code（claude）</option><option value="grok">Grok CLI（grok，實驗性）</option><option value="codex">Codex CLI（codex，ChatGPT 方案）</option></select></label>
+   <label>模型<input value={d.model} onChange={e=>set({model:e.target.value})} placeholder={d.cli==='claude'?'sonnet、opus、haiku':d.cli==='codex'?'default（或方案可用的模型 ID）':'default'}/></label>
    <small>先安裝官方 CLI 並用你的訂閱登入，再到 Setup-Providers.cmd 選 3 登記。</small>
   </>}
   <div role="radiogroup" aria-label="使用上限" className="limit-choice"><strong>使用上限</strong>

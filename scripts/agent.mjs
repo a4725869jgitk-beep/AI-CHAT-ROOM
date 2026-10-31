@@ -74,7 +74,7 @@ const HELP={commands:{
  'members restore <member>':'Restore an archived member',
  'models examples':'Fill-in examples (DeepSeek, Gemini, OpenRouter, Ollama, LM Studio, Claude/Grok CLI)',
  'models list':'Models the user added, with readiness, key status (never the key), limit and usage',
- 'models add --label <name> (--url <baseUrl> --model <id> [--no-key|--key-from <model>] | --cli claude|grok --model <id>) [--price-in <usd> --price-out <usd> [--price-cached <usd>]] [--limit none|usd|calls] [--usd <n>] [--calls <n> --per day|month] [--allow-phones] [--max-output <n>]':'Add a model. Ask the user first: which service, and which limit',
+ 'models add --label <name> (--url <baseUrl> --model <id> [--no-key|--key-from <model>] | --cli claude|grok|codex --model <id>) [--price-in <usd> --price-out <usd> [--price-cached <usd>]] [--limit none|usd|calls] [--usd <n>] [--calls <n> --per day|month] [--allow-phones] [--max-output <n>]':'Add a model. Ask the user first: which service, and which limit',
  'models update <model> [same options as add, except the type]':'Change a model',
  'models topup <model> --amount <n>':'Add USD (usd limit) or calls (calls limit) for the current period. Ask the user first',
  'models pause <model> | models resume <model>':'Pause / resume a model',

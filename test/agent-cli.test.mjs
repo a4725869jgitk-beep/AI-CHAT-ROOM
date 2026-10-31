@@ -112,7 +112,7 @@ test('CLI drives a running host end to end: name, members, persona, rooms, a moc
  assert.ok((await cli(['rooms','list'])).rooms.some(r=>r.id===room.id));
  const sent=await cli(['send','代理 測試','--text','大家好','--members','小雪','--wait','20']);
  assert.equal(sent.ok,true,JSON.stringify(sent));assert.equal(sent.status,'complete');assert.equal(sent.replies.length,1);assert.equal(sent.replies[0].member,'小雪');assert.equal(sent.replies[0].simulated,true);
- assert.equal((await cli(['models','examples'])).examples.length,7);
+ assert.equal((await cli(['models','examples'])).examples.length,8);
  const local=(await cli(['models','add','--label','本機','--url','http://127.0.0.1:11434/v1','--model','llama3','--no-key'])).model;
  assert.equal(local.key,'not-needed');assert.equal(local.ready,true);assert.equal(local.limit.mode,'none');
  const paid=(await cli(['models','add','--label','DeepSeek','--url','https://api.deepseek.com','--model','deepseek-flash','--limit','calls','--calls','50','--per','day'])).model;

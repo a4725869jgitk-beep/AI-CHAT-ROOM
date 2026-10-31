@@ -2,9 +2,9 @@
 
 在你自己的 Windows 電腦上開一個聊天室，讓好幾個 AI 和你在同一個房間裡對話。成員、人格、要接哪個模型都由你決定；對話和記憶都存在你的電腦上。手機可以透過私人 HTTPS（Tailscale）連回家裡的電腦一起用。
 
-> **English summary** — AI Chatroom is a self-hosted, Windows-hosted group chat where you talk with several AI models at once. Nothing is preset: you define the members (name, icon, persona) and add the models yourself — any OpenAI-compatible API (DeepSeek, Gemini, OpenRouter, OpenAI…), local open-source models (Ollama, LM Studio), or official CLIs on your own subscription (Claude Code, Grok). Each model has an optional usage limit (monthly USD budget or call count, with top-ups). Data stays in a local SQLite database; phones connect over a private Tailscale HTTPS address. The UI is Traditional Chinese. MIT licensed. **AI agents: start with [`docs/AGENT-INSTALL.md`](docs/AGENT-INSTALL.md)** — `Agent.cmd` lets an agent install, configure and smoke-test the app through one-line JSON commands.
+> **English summary** — AI Chatroom is a self-hosted, Windows-hosted group chat where you talk with several AI models at once. Nothing is preset: you define the members (name, icon, persona) and add the models yourself — any OpenAI-compatible API (DeepSeek, Gemini, OpenRouter, OpenAI…), local open-source models (Ollama, LM Studio), or official CLIs on your own subscription (Claude Code, Grok, Codex on a ChatGPT plan). Group rounds answer in order so members see each other, and optional auto-replies let members answer each other when @-mentioned (bounded, cancellable). Each model has an optional usage limit (monthly USD budget or call count, with top-ups). Data stays in a local SQLite database; phones connect over a private Tailscale HTTPS address. The UI is Traditional Chinese. MIT licensed. **AI agents: start with [`docs/AGENT-INSTALL.md`](docs/AGENT-INSTALL.md)** — `Agent.cmd` lets an agent install, configure and smoke-test the app through one-line JSON commands.
 
-版本 0.1.3 · 授權 MIT · 介面語言：繁體中文
+版本 0.1.4 · 授權 MIT · 介面語言：繁體中文
 
 ## 可以做什麼
 
@@ -12,10 +12,11 @@
 - **自行加入模型**（沒有預設）：
   - 任何 OpenAI 相容 API：DeepSeek、Gemini、OpenRouter（含 Qwen、Llama 等開源模型）、OpenAI API……
   - 本機開源模型：Ollama、LM Studio、vLLM（不需要 key、不花錢）
-  - 官方 CLI（用你的訂閱）：Claude Code、Grok CLI（實驗性）
+  - 官方 CLI（用你的訂閱）：Claude Code、Grok CLI（實驗性）、Codex CLI（ChatGPT 方案；`Setup-Providers.cmd` 找不到時可直接下載官方版）
   - 每個模型可選**使用上限**：不限制／每月金額上限／每天或每月次數上限；用完可以**加值**
   - 沒指定模型的成員是**模擬回覆**，方便先熟悉介面
-- **一個房間、多個模型**：群聊、各自獨立作答後一起公開、單人輪流；用 `@名字` 或 `@全員` 指定誰回答
+- **一個房間、多個模型**：群聊（成員依序回覆、看得到彼此說的話）、各自獨立作答後一起公開、單人輪流；用 `@名字` 或 `@全員` 指定誰回答
+- **自動接話**：成員在回覆裡 @ 別的成員，對方就會接著說；也可以選「自由續聊」。每則訊息之後最多再接 1～6 則，隨時可以取消
 - **脈絡匯入**：把你和某個 AI 在官方 App 的對話紀錄匯入（可多個檔案、可追加、重複自動略過），平常只帶最新日期往回兩週；訊息第一行寫 `查：關鍵字` 才去翻舊紀錄
 - **長期記憶**：從對話挑出重點，校對、批准後才會給模型參考；可匯出成 JSON／Markdown
 - **手機**：`Setup-Phone.cmd` 一次設定 Tailscale 私人網址，掃 QR code 就能配對；可以加到主畫面（PWA）
@@ -31,10 +32,10 @@
 
 ## 快速開始（免安裝版）
 
-1. 下載 `AIChatroom-0.1.3.zip`，**用 `tar` 解壓**（比檔案總管穩定）：
+1. 下載 `AIChatroom-0.1.4.zip`，**用 `tar` 解壓**（比檔案總管穩定）：
    ```powershell
    mkdir "$env:USERPROFILE\AIChatroom"
-   tar -xf AIChatroom-0.1.3.zip -C "$env:USERPROFILE\AIChatroom"
+   tar -xf AIChatroom-0.1.4.zip -C "$env:USERPROFILE\AIChatroom"
    ```
 2. 雙擊解壓後資料夾裡的 `Start.cmd`（zip 裡直接就是程式檔，沒有內層資料夾）。第一次會依序出現 `PASS 檔案完整。`、`PASS 執行套件已解開…`、`PASS Node v24… SQLite / FTS5.`、`AI聊天室： http://127.0.0.1:4327`
 3. 自動開出一個沒有網址列的 App 視窗（Chrome，沒有就用 Edge），並**自動完成配對**
@@ -84,6 +85,7 @@ npm run build
 - [`docs/AGENT-INSTALL.md`](docs/AGENT-INSTALL.md)：給 AI 代理的安裝與操作手冊（Agent.cmd）
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)：疑難排解與全部錯誤代碼
 - [`AGENTS.md`](AGENTS.md)：給要修改程式的 AI 代理
+- [`CHANGELOG.md`](CHANGELOG.md)：更新紀錄
 
 ## 目前限制
 

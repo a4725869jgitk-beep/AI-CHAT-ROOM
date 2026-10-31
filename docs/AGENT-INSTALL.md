@@ -32,8 +32,8 @@
 ### 2A. 免安裝版（建議）
 
 ```powershell
-$zip  = "$env:USERPROFILE\Downloads\AIChatroom-0.1.3.zip"   # 使用者下載的位置
-$dest = "$env:USERPROFILE\AIChatroom-0.1.3"                  # 每個版本一個新資料夾
+$zip  = "$env:USERPROFILE\Downloads\AIChatroom-0.1.4.zip"   # 使用者下載的位置
+$dest = "$env:USERPROFILE\AIChatroom-0.1.4"                  # 每個版本一個新資料夾
 New-Item -ItemType Directory -Force $dest | Out-Null
 tar -xf $zip -C $dest
 ```
@@ -62,7 +62,7 @@ cd $dest
 ```
 
 - `doctor` 不需要主機在執行。第一次執行任何 `Agent.cmd` 指令時，會先核對解壓縮的檔案、解開執行套件（約 10～30 秒；這些訊息印在 stderr，stdout 只有 JSON）
-- `start` 預期：`{"ok":true,"started":true,"url":"http://127.0.0.1:4327","version":"0.1.3",…}`。主機在背景執行、不開視窗，紀錄在 `%LOCALAPPDATA%\AIChatroom\data\agent-host.log`。已經有主機在跑（使用者雙擊過 `Start.cmd`）會回 `"alreadyRunning":true`
+- `start` 預期：`{"ok":true,"started":true,"url":"http://127.0.0.1:4327","version":"0.1.4",…}`。主機在背景執行、不開視窗，紀錄在 `%LOCALAPPDATA%\AIChatroom\data\agent-host.log`。已經有主機在跑（使用者雙擊過 `Start.cmd`）會回 `"alreadyRunning":true`
 - 之後的指令都透過這次啟動產生的代理金鑰（`data\agent-token.txt`，每次啟動都換新、只接受本機請求），代理不需要看它
 
 ```powershell
@@ -87,15 +87,20 @@ cd $dest
 |---|---|---|
 | API（需要 key） | DeepSeek、Gemini、OpenRouter、OpenAI API | 到服務商網站建立 API key，**自己**在 `Setup-Providers.cmd` 輸入 |
 | API・本機開源模型 | Ollama、LM Studio | 安裝並啟動本機服務、下載模型；不需要 key |
-| 官方 CLI（訂閱） | Claude Code、Grok CLI | 安裝官方 CLI、用訂閱帳號登入，在 `Setup-Providers.cmd` 選 3 登記 |
+| 官方 CLI（訂閱） | Claude Code、Grok CLI、Codex CLI（ChatGPT 方案） | 安裝官方 CLI、用訂閱帳號登入，在 `Setup-Providers.cmd` 選 3 登記（Codex 找不到時可在那裡直接下載官方版） |
 
 ```powershell
 .\Agent.cmd models examples                       # 範例網址與模型 ID（沒有價格）
 .\Agent.cmd models add --label "DeepSeek" --url https://api.deepseek.com --model deepseek-flash --price-in 0.3 --price-out 1.2 --limit usd --usd 5
 .\Agent.cmd models add --label "我的 Ollama" --url http://127.0.0.1:11434/v1 --model qwen2.5:7b --no-key
 .\Agent.cmd models add --label "Claude" --cli claude --model sonnet --limit calls --calls 120 --per day
+.\Agent.cmd models add --label "ChatGPT" --cli codex --model default --limit calls --calls 120 --per day
 .\Agent.cmd models list
 ```
+
+用 ChatGPT 方案（Codex CLI）時：
+
+> **告訴使用者**：「請雙擊 `Setup-Providers.cmd`，選 3，再選 3（codex）。如果畫面說找不到 codex.exe，輸入 D，再輸入 INSTALL_CODEX，它會從 npm 官方套件庫下載 OpenAI 的 Codex CLI（約 180 MB，會核對官方 sha512）。畫面若說還沒用 ChatGPT 登入，輸入 LOGIN，在跳出的瀏覽器用你的 ChatGPT 帳號登入。登入之後 Codex 會自己續期，不用再管。」
 
 - **上限（每個模型自己選）**：`--limit none`（不限制，適合本機模型）、`--limit usd --usd <每月美元>`（需要 `--price-in`／`--price-out`，每百萬 token 美元，照服務商官網）、`--limit calls --calls <次數> --per day|month`
 - 同一個服務多個模型：`--key-from "<已加入的模型>"` 沿用它的 key，使用者只要輸入一次

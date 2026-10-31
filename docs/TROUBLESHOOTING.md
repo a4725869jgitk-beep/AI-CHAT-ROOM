@@ -11,7 +11,7 @@
 把下面這段貼給你的 AI（Claude、ChatGPT……），再附上截圖：
 
 ```
-我在用 AI聊天室 0.1.3（Windows 本機的多人 AI 聊天 App，原始碼與說明在 docs/ 資料夾）。
+我在用 AI聊天室 0.1.4（Windows 本機的多人 AI 聊天 App，原始碼與說明在 docs/ 資料夾）。
 問題：〈發生了什麼、你按了什麼〉
 主機黑色視窗最後幾行：〈貼上或截圖〉
 App 上的錯誤：〈代碼或訊息〉
@@ -101,9 +101,11 @@ App 上的錯誤：〈代碼或訊息〉
 | `PROVIDER_CLI_START_FAILED` | 無法啟動官方 CLI。 |
 | `PROVIDER_CLI_FAILED` | 官方 CLI 執行失敗。請先在一般終端機確認它能正常使用、已登入。 |
 | `PROVIDER_CLI_REPORTED_ERROR` | 官方 CLI 回報錯誤，常見原因是尚未登入或訂閱額度暫時用完。 |
-| `PROVIDER_CLI_NOT_LOGGED_IN` | 官方 CLI 尚未登入。請在 PowerShell 輸入 claude（或 grok login），用訂閱帳號登入後再試。 |
+| `PROVIDER_CLI_NOT_LOGGED_IN` | 官方 CLI 尚未登入或登入已失效。請在 PowerShell 輸入 claude（Claude Code）、grok login（Grok）或 codex login（Codex），用訂閱帳號登入後再試。 |
+| `PROVIDER_CLI_INSTRUCTIONS_REJECTED` | Codex 不接受本 App 換上的成員人格指示。請執行 Setup-Providers.cmd，選 3 → codex，重新登記時改用「相容模式」，再按「重試此成員」。 |
+| `FOLLOW_UP_INVALID` | 自動接話的設定不正確（模式要是關閉／被 @ 才接／自由續聊，則數 1～6，成員最多 6 位）。重新整理頁面後再送一次。 |
 | `PROVIDER_CLI_LIMIT` | 訂閱額度暫時用完或服務忙碌，請稍後再試。 |
-| `PROVIDER_CLI_FLAG_UNSUPPORTED` | 官方 CLI 版本太舊，不認得本 App 用的參數。請在 PowerShell 輸入 claude update（或重新安裝 Grok CLI）。 |
+| `PROVIDER_CLI_FLAG_UNSUPPORTED` | 官方 CLI 版本太舊，不認得本 App 用的參數。Claude Code 請在 PowerShell 輸入 claude update；Grok 請重新安裝 Grok CLI；Codex 請用 Setup-Providers.cmd 選 3 → codex → D 下載最新版。 |
 | `PROVIDER_CLI_MODEL_UNAVAILABLE` | 這個模型目前不能用（可能方案不含），請在「模型連線」改選其他模型。 |
 | `PROVIDER_WINDOWS_ONLY` | 官方 CLI 只會在 Windows 主機上執行。 |
 | `MODEL_NOT_FOUND` | 找不到這個模型，可能已被封存。請到「模型連線」確認，或替成員改選別的模型。 |

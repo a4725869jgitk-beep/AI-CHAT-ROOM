@@ -15,4 +15,24 @@ export async function boundedRead<T>(operation:()=>Promise<T>,{signal,onRetry=()
 export async function api(path:string,body?:unknown,signal?:AbortSignal){if(body===undefined)return boundedRead(async()=>{try{const r=await readResponse('/api'+path,signal);return r.headers.get('content-type')?.includes('application/json')?r.json():r.text()}catch(e){const err=e as {response?:Response;code?:string};if(err.response?.status===401){try{const v=await err.response.json();err.code=v.code}catch{}}throw e}},{signal});const r=await fetch('/api'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Chatroom-Action':'1'},body:JSON.stringify(body)}),v=await r.json();if(!r.ok){if(r.status===429)noteReadLimit(r.headers.get('retry-after'));throw Object.assign(Error(v.message||'請求失敗'),{status:r.status,code:v.code})}return v}
 // Fetch SSE instead of EventSource: status and Retry-After must be visible.
 // No browser-internal automatic reconnect can bypass the shared cooldown.
-export async function readEvents(path:()=>string,onEvent:(data:string)=>void,signal:AbortSignal,onFailure:(error:unknown)=>void){await boundedRead(async()=>{const start=Date.now(),r=await readResponse(path(),signal,true),reader=r.body?.getReader();if(!reader)throw Error('事件串流無法載入');const abort=()=>{void reader.cancel().catch(()=>{})};signal.addEventListener('abort',abort,{once:true});const decoder=new TextDecoder();let pending='';try{while(!signal.aborted){let timer:ReturnType<typeof setTimeout>|undefined;let part:ReadableStreamReadResult<Uint8Array>;try{part=await Promise.race([reader.read(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('事件串流暫時沒有回應')),45000)})])}finally{clearTimeout(timer)}if(part.done)break;pending+=decoder.decode(part.value,{stream:true});pending=pending.replace(/\r\n/g,'\n');let end;while((end=pending.indexOf('\n\n'))>=0){const block=pending.slice(0,end);pending=pending.slice(end+2);const data=block.split('\n').filter(line=>line.startsWith('data:')).map(line=>line.slice(5).replace(/^ /,'')).join('\n');if(data)onEvent(data)}if(pending.length>2097152)throw Error('事件資料超限')}throw Object.assign(Error('事件連線中斷'),{stable:Date.now()-start>=30000})}finally{signal.removeEventListener('abort',abort);await reader.cancel().catch(()=>{});reader.releaseLock()}},{signal,onRetry:()=>onFailure(Error('事件連線暫時中斷，正在退避重連。'))}).catch(e=>{if(!signal.aborted)onFailure(e)})}
+// The stream never gives up after a few drops (phones lose it every time the screen locks). It keeps
+// reconnecting with backoff (max 30 s), starts over after a healthy connection, and reconnects at once when
+// `wake` fires (the page came back to the foreground or the network returned). The server replays missed events.
+type EventOptions={onOpen?:()=>void;wake?:(kick:()=>void)=>()=>void};
+async function streamOnce(url:string,onEvent:(data:string)=>void,signal:AbortSignal,onOpen:()=>void){const r=await readResponse(url,signal,true),reader=r.body?.getReader();if(!reader)throw Error('事件串流無法載入');const start=Date.now();onOpen();const abort=()=>{void reader.cancel().catch(()=>{})};signal.addEventListener('abort',abort,{once:true});const decoder=new TextDecoder();let pending='';try{while(!signal.aborted){let timer:ReturnType<typeof setTimeout>|undefined;let part:ReadableStreamReadResult<Uint8Array>;try{part=await Promise.race([reader.read(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('事件串流暫時沒有回應'),{stable:Date.now()-start>=30000})),45000)})])}finally{clearTimeout(timer)}if(part.done)break;pending+=decoder.decode(part.value,{stream:true});pending=pending.replace(/\r\n/g,'\n');let end;while((end=pending.indexOf('\n\n'))>=0){const block=pending.slice(0,end);pending=pending.slice(end+2);const data=block.split('\n').filter(line=>line.startsWith('data:')).map(line=>line.slice(5).replace(/^ /,'')).join('\n');if(data)onEvent(data)}if(pending.length>2097152)throw Error('事件資料超限')}throw Object.assign(Error('事件連線中斷'),{stable:Date.now()-start>=30000})}finally{signal.removeEventListener('abort',abort);await reader.cancel().catch(()=>{});reader.releaseLock()}}
+export async function readEvents(path:()=>string,onEvent:(data:string)=>void,signal:AbortSignal,onFailure:(error:unknown)=>void,{onOpen,wake}:EventOptions={}){
+ let failures=0;
+ while(!signal.aborted){
+  const kick=new AbortController(),attempt=AbortSignal.any([signal,kick.signal]),unwake=wake?.(()=>kick.abort());
+  try{
+   let err:{status?:number;retryAfter?:number;stable?:boolean}={};
+   try{await streamOnce(path(),onEvent,attempt,()=>{failures=0;onOpen?.()})}catch(e){err=(e||{}) as typeof err}
+   if(signal.aborted)return;
+   if(err.status!==undefined&&!retryable(err.status)){onFailure(err);return}
+   if(kick.signal.aborted||err.stable)failures=0;else failures++;
+   if(failures)onFailure(Error('事件連線暫時中斷，正在自動重新連線。'));
+   const ms=kick.signal.aborted?0:retryDelay(Math.max(0,failures-1),err.retryAfter||0);
+   if(ms)await sleep(ms,attempt).catch(()=>{});
+  }finally{unwake?.()}
+ }
+}
