@@ -61,6 +61,7 @@ const memberOut=m=>({id:m.id,name:m.name,marker:m.marker,archived:!!m.archived,u
 
 const HELP={commands:{
  'doctor':'Check the install and the host (works without a running host)',
+ 'docs [--search <keywords>] [--doc <name>]':'Read the bundled user docs (works offline, no host needed). Without --search: the list of documents and section titles. With --search: the matching sections in full (ranked). Use it to answer the user\'s "how do I…" questions and relay the steps in your own words',
  'start [--wait 30]':'Start the host in the background, no window; reports if already running',
  'stop [--force]':'Stop a host that Agent.cmd started (--force only with the user\'s OK)',
  'status':'Host, members, rooms and models at a glance',
@@ -74,7 +75,7 @@ const HELP={commands:{
  'members restore <member>':'Restore an archived member',
  'models examples':'Fill-in examples (DeepSeek, Gemini, OpenRouter, Ollama, LM Studio, Claude/Grok CLI)',
  'models list':'Models the user added, with readiness, key status (never the key), limit and usage',
- 'models add --label <name> (--url <baseUrl> --model <id> [--no-key|--key-from <model>] | --cli claude|grok|codex --model <id>) [--price-in <usd> --price-out <usd> [--price-cached <usd>]] [--limit none|usd|calls] [--usd <n>] [--calls <n> --per day|month] [--allow-phones] [--max-output <n>]':'Add a model. Ask the user first: which service, and which limit',
+ 'models add --label <name> (--url <baseUrl> --model <id> [--no-key|--key-from <model>] | --cli claude|grok|codex --model <id>) [--price-in <usd> --price-out <usd> [--price-cached <usd>]] [--limit none|usd|calls] [--usd <n>] [--calls <n> --per day|month] [--allow-phones] [--max-output <n>] [--effort <level>|--effort default] [--search|--no-search]':'Add a model. Ask the user first: which service, and which limit. --effort: api none|minimal|low|medium|high|xhigh, claude low|medium|high|xhigh|max, codex none|minimal|low|medium|high|xhigh|max, grok low|medium|high|xhigh (grok defaults to high, which can take 1-2 minutes per reply; suggest low or medium for chat). --search (web search, off by default) works for OpenRouter (billed per request by OpenRouter), claude and codex; ask the user first',
  'models update <model> [same options as add, except the type]':'Change a model',
  'models topup <model> --amount <n>':'Add USD (usd limit) or calls (calls limit) for the current period. Ask the user first',
  'models pause <model> | models resume <model>':'Pause / resume a model',
@@ -85,11 +86,22 @@ const HELP={commands:{
  'phone-setup [--yes]':'Give phones a private HTTPS address via Tailscale (ask the user first; restart the host afterwards)',
  'phone-code':'One-time phone pairing code + pairing link (10 min). Show it to the user only'},
  notes:['<member> and <room> accept an id or the exact name.','Output is one JSON line; non-ASCII text is \\u-escaped (add --utf8 for raw UTF-8). Error hints are in Traditional Chinese.',
-  'API keys are entered only by the user in Setup-Providers.cmd. This tool cannot and must not handle them.','Before enabling a paid connection ask the user: whether, which model, and the monthly cap in USD.']};
+  'API keys are entered only by the user in Setup-Providers.cmd. This tool cannot and must not handle them.','When the user asks how a feature works or what an error code means, run docs --search <keywords or the code> first and answer from that text.','Before enabling a paid connection ask the user: whether, which model, and the monthly cap in USD.']};
 
 export async function run(argv,{env=process.env,fetchImpl=globalThis.fetch,platform=process.platform,spawnImpl=spawn}={}){
  const {pos,opt}=parseArgs(argv),[cmd,sub]=pos;
  if(!cmd||cmd==='help'||opt.help)return {ok:true,usage:'Agent.cmd <command> [...]',...HELP};
+ if(cmd==='docs'){
+  // Offline: reads the docs shipped next to this script; the same sections the in-app help shows.
+  const {splitSections,searchDocs,excerpt,DOC_TITLES}=await import('../app/doc-search.ts');
+  const names=Object.keys(DOC_TITLES).filter(n=>existsSync(join(appRoot,'docs',n+'.md')));
+  if(typeof opt.doc==='string'&&!names.includes(opt.doc))fail('DOC_NOT_FOUND',`沒有「${opt.doc}」這份文件。可用：${names.join('、')}`);
+  const pick=typeof opt.doc==='string'?[opt.doc]:names,all=pick.flatMap(n=>splitSections(n,readFileSync(join(appRoot,'docs',n+'.md'),'utf8')));
+  if(opt.search===true)fail('OPTION_VALUE_REQUIRED','--search 需要關鍵字，例如 docs --search 網路搜尋');
+  if(typeof opt.search!=='string')return {ok:true,docs:pick.map(n=>({doc:n,title:DOC_TITLES[n],file:'docs/'+n+'.md',sections:all.filter(s=>s.doc===n).map(s=>s.path.join(' > ')||s.heading)})),hint:'docs --search <關鍵字或錯誤代碼> 會回傳相符段落的全文'};
+  const hits=searchDocs(all,opt.search,{limit:6});
+  return {ok:true,query:opt.search,results:hits.map(s=>({doc:s.doc,file:'docs/'+s.doc+'.md',section:s.path.join(' > ')||s.heading,text:excerpt(s,opt.search)})),...(hits.length?{}:{hint:'沒有相符段落：換個說法、拆成較短的關鍵字，或先用 docs 看章節列表'})};
+ }
  if(cmd==='doctor'){
   const v=process.versions.node.split('.').map(Number),pkg=JSON.parse(readFileSync(join(appRoot,'package.json'),'utf8'));
   const checks=[
@@ -159,7 +171,7 @@ export async function run(argv,{env=process.env,fetchImpl=globalThis.fetch,platf
   const view=async()=>(await c.get('/models')).models;
   const out=m=>({id:m.id,label:m.label,kind:m.kind,url:m.baseUrl,model:m.model,cli:m.cli,ready:m.ready,paused:m.paused,archived:m.archived,
    key:m.kind==='cli'?(m.cliPath?'cli-registered':'cli-not-registered'):!m.key.required?'not-needed':m.key.owner!==m.id?(m.key.present?'borrowed':'borrowed-missing'):m.key.present?'set':'missing',
-   limit:m.usage.limit,spentUsdThisMonth:m.usage.spentUsd,callsThisMonth:m.usage.calls,users:m.users.map(u=>u.name),allowPhones:m.allowPhones,
+   limit:m.usage.limit,spentUsdThisMonth:m.usage.spentUsd,callsThisMonth:m.usage.calls,users:m.users.map(u=>u.name),allowPhones:m.allowPhones,effort:m.effort,webSearch:m.webSearch,
    todo:m.archived||m.ready?null:m.kind==='cli'?'使用者安裝並登入官方 CLI，再執行 Setup-Providers.cmd 選 3 登記':'使用者本人執行 Setup-Providers.cmd 選 1，輸入「'+(m.key.ownerLabel||m.label)+'」的 API key'});
   const find=async ref=>{if(!ref)fail('MODEL_REQUIRED','請指定模型 id 或名稱。');const all=await view();const hit=all.find(m=>m.id===ref)||all.find(m=>m.label===ref&&!m.archived)||all.find(m=>m.label===ref);if(!hit)fail('MODEL_NOT_FOUND',`找不到「${ref}」。models list 看看。`);return hit};
   const fields=async()=>{const b={};const n=k=>opt[k]===undefined?undefined:opt[k]===true?fail('OPTION_VALUE_REQUIRED','--'+k+' 需要值'):Number(opt[k]);
@@ -169,7 +181,9 @@ export async function run(argv,{env=process.env,fetchImpl=globalThis.fetch,platf
    if(typeof opt.cli==='string')b.cli=opt.cli;
    for(const [k,f] of [['price-in','priceIn'],['price-out','priceOut'],['price-cached','priceCached'],['max-output','maxOutputTokens']])if(opt[k]!==undefined)b[f]=n(k);
    if(typeof opt.limit==='string')b.limitMode=opt.limit;if(opt.usd!==undefined)b.limitUsd=n('usd');if(opt.calls!==undefined)b.limitCalls=n('calls');if(typeof opt.per==='string')b.limitPeriod=opt.per;
-   if(opt['allow-phones'])b.allowPhones=true;if(opt['no-phones'])b.allowPhones=false;return b};
+   if(opt['allow-phones'])b.allowPhones=true;if(opt['no-phones'])b.allowPhones=false;
+   if(opt.effort!==undefined){if(opt.effort===true)fail('OPTION_VALUE_REQUIRED','--effort 需要值');b.effort=opt.effort==='default'?'':opt.effort}
+   if(opt.search)b.webSearch=true;if(opt['no-search'])b.webSearch=false;return b};
   if(!sub||sub==='list')return {ok:true,models:(await view()).map(out)};
   if(sub==='examples')return {ok:true,examples:(await c.get('/models')).examples,note:'範例只是填表參考，沒有價格；模型 ID 與價格請以服務商官網為準。'};
   if(sub==='add'){const b=await fields();b.kind=typeof opt.cli==='string'?'cli':'api';if(b.kind==='api'&&!b.keyMode)b.keyMode='required';return {ok:true,model:out(await c.post('/models',b))}}

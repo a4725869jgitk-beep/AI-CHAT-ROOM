@@ -30,7 +30,17 @@ const TEXT:Record<string,string>={
  PROVIDER_CLI_LIMIT:'訂閱額度暫時用完或服務忙碌，請稍後再試。',
  PROVIDER_CLI_FLAG_UNSUPPORTED:'官方 CLI 版本太舊，不認得本 App 用的參數。Claude Code 請在 PowerShell 輸入 claude update；Grok 請重新安裝 Grok CLI；Codex 請用 Setup-Providers.cmd 選 3 → codex → D 下載最新版。',
  PROVIDER_CLI_MODEL_UNAVAILABLE:'這個模型目前不能用（可能方案不含），請在「模型連線」改選其他模型。',
+ PROVIDER_CLI_API_KEY_LOGIN:'Codex 目前是用 API key 登入，費用會走 OpenAI API，不是你的 ChatGPT 方案，所以 App 不會用它。請在 PowerShell 執行 codex logout，再執行 codex login 用 ChatGPT 帳號登入（或在 Setup-Providers.cmd 選 3 → codex 輸入 LOGIN）。',
+ PROVIDER_CLI_LOGIN_UNKNOWN:'看不出 Codex 目前是用什麼方式登入（可能 Codex 版本改了狀態訊息，或查詢逾時）。為了避免改走付費 API，這次沒有送出。請在 Setup-Providers.cmd 選 3 → codex 確認登入狀態。',
+ MODEL_CHANGED:'送出的同時，這個模型的設定剛好被修改了，所以這則沒有送出、不花費額度。請再送一次。',
+ SENDER_PERMISSION_CHANGED:'送出前再檢查一次時，發現發送的裝置已被撤銷，或這位成員的模型已不允許這台裝置使用（例如剛關掉手機權限），所以這則沒有送出、不花費額度。',
+ MODEL_SEARCH_USD_LIMIT:'開了網路搜尋的模型不能用「金額上限」：搜尋費用和搜尋結果的長度沒有服務商保證的上限，App 無法保證不超過金額。請改用次數上限或不限制，或關掉網路搜尋。',
+ PROVIDER_STREAM_INCOMPLETE:'回覆沒有收到「完成」訊號就中斷了：已經收到的文字會保留，但標成未完成，也不會接著自動接話。可以按「重試」。',
+ PROVIDER_REPLY_TRUNCATED:'回覆達到「每則最多輸出 tokens」的上限，被截斷了。可以到「模型連線」→ 編輯 → 進階，把上限調高後重試。',
+ PROVIDER_REPLY_FILTERED:'服務商的內容過濾中止了這則回覆。可以換個說法，或改用其他模型。',
  PROVIDER_WINDOWS_ONLY:'官方 CLI 只會在 Windows 主機上執行。',
+ MODEL_EFFORT_INVALID:'這個服務沒有這個思考強度等級。請改選清單裡的等級，或選「服務預設」。',
+ MODEL_SEARCH_UNSUPPORTED:'這個模型的服務還不支援網路搜尋（目前支援 OpenRouter、Claude Code、Codex CLI）。請取消「網路搜尋」再儲存。',
  MODEL_NOT_FOUND:'找不到這個模型，可能已被封存。請到「模型連線」確認，或替成員改選別的模型。',
  MODEL_ARCHIVED:'這個模型已封存。到「模型連線」的已封存清單還原，或替成員改選別的模型。',
  MODEL_PAUSED:'這個模型目前暫停中。到「模型連線」按「恢復使用」，或替成員改選別的模型。',
@@ -84,4 +94,4 @@ const TEXT:Record<string,string>={
  HOST_RESTART:'主機重新啟動時這則回覆尚未完成，未自動重送。',
  CONNECTOR_ERROR:'連接器發生未分類的錯誤。'
 };
-export function explainError(code?:string|null){if(!code)return '';const raw=String(code),key=raw.split(/[：:]/)[0].trim(),detail=raw.slice(raw.search(/[：:]/)+1).trim();return TEXT[key]?`${TEXT[key]}（${key}）${raw.search(/[：:]/)>0&&detail?'\n'+detail:''}`:raw}
+export function explainError(code?:string|null){if(!code)return '';const raw=String(code),key=raw.split(/[：:]/)[0].trim(),detail=raw.slice(raw.search(/[：:]/)+1).trim();return TEXT[key]?`${TEXT[key]}（${key}）${raw.search(/[：:]/)>0&&detail?'\n'+detail:''}`:/^[A-Z][A-Z0-9_]{2,}$/.test(key)?`${raw}\n（到左側「說明」搜尋 ${key}，或請 AI 代理執行 Agent.cmd docs --search ${key}）`:raw}

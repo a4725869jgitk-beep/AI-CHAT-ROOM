@@ -49,7 +49,8 @@ function hidden(question){
   stdin.on('data',onData);
  });
 }
-const ask=async q=>{const r=createInterface({input:stdin,output:stdout});try{return (await r.question(q)).trim()}finally{r.close()}};
+// 0.1.5: a blank line before every question so the prompt does not get lost under long lists.
+const ask=async q=>{const r=createInterface({input:stdin,output:stdout});try{return (await r.question('\n'+q)).trim()}finally{r.close()}};
 const exists=async p=>!!(await stat(p).catch(()=>null))?.isFile();
 const sys32=f=>join(process.env.SystemRoot||'C:\\Windows','System32',f);
 export const CODEX_EXE=['package','vendor','x86_64-pc-windows-msvc','bin','codex.exe'];
@@ -130,12 +131,13 @@ async function main(){
   const out=await keys.clear(pick.id);console.log(out.cleared?'PASS App 不再使用這把 key（加密檔案保留，不刪除）。也建議到服務商網站撤銷它。':'這把 key 本來就沒有設定。');
  }
  async function registerCli(){
-  const cli=await ask('登記哪個官方 CLI？1=claude  2=grok  3=codex（ChatGPT 方案）（Enter 取消）：');const name={1:'claude',2:'grok',3:'codex'}[cli]||null;if(!name){console.log('已取消。');return}
+  console.log('\n登記哪個官方 CLI？\n  1 = claude（Claude Code）\n  2 = grok（Grok CLI，實驗性）\n  3 = codex（Codex CLI，ChatGPT 方案）\n  Enter = 取消');
+  const cli=await ask('請輸入編號：');const name={1:'claude',2:'grok',3:'codex'}[cli]||null;if(!name){console.log('已取消。');return}
   const toolsDir=join(dataDir,'..','tools','codex');let found;
   if(name==='codex')found=await codexCandidates(toolsDir);
   else{const where=await run(sys32('where.exe'),[name+'.exe']);found=where.ok?where.out.split(/\r?\n/).map(s=>s.trim()).filter(s=>/\.exe$/i.test(s)):[]}
   if(!found.length&&name!=='codex'){console.log(`找不到 ${name}.exe。請先安裝官方 CLI（${name==='claude'?'Claude Code':'Grok CLI'}），並在一般終端機用 ${name==='claude'?'claude 然後 /login':'grok login'} 登入你的訂閱帳號，再回來登記。`);return}
-  found.forEach((f,i)=>console.log(`  ${i+1}. ${f}`));
+  console.log('\n找到的路徑：');found.forEach((f,i)=>console.log(`  ${i+1}. ${f}`));
   if(name==='codex')console.log(`  D. 從 npm 官方套件庫下載最新版 Codex CLI${found.length?'（更新）':''}`);
   const answer=await ask(found.length?'選擇要登記的路徑編號（Enter 取消）：':'找不到 codex.exe。輸入 D 下載官方 Codex CLI（Enter 取消）：');
   let pick=found[Number(answer)-1];
@@ -145,13 +147,14 @@ async function main(){
   if(name==='claude'){const st=await run(pick,['auth','status','--text']);console.log('登入狀態：\n'+(st.out||st.err||'無法讀取'));if(!/claude\.ai|subscription|訂閱|Pro|Max/i.test(st.out))console.log('注意：看起來不是以 Claude 訂閱登入。App 會移除 ANTHROPIC_API_KEY 等環境變數，避免改走 API 計費；請先用 claude 然後 /login 以訂閱帳號登入。')}
   let options={};
   if(name==='codex'){await checkCodex(pick);options.compat=/^c$/i.test(await ask('人格指示：Enter=標準（建議，以成員人格取代 Codex 的寫程式指示）  C=相容模式（只有出現 PROVIDER_CLI_INSTRUCTIONS_REJECTED 時才用）：'))}
-  await registry.set(name,pick,options);console.log(`PASS 已登記 ${name}：${pick}${options.compat?'（相容模式）':''}`);
+  await registry.set(name,pick,options);console.log(`\nPASS 已登記 ${name}：${pick}${options.compat?'（相容模式）':''}`);
   if(name==='codex')console.log('下一步：回 App「模型連線」→「加入模型」→ 範例選「ChatGPT（Codex CLI，訂閱）」，再指定給成員。登入由 Codex 自己續期。');
  }
  console.log('AI聊天室 · 模型 key 與官方 CLI 設定\n只保存 key 與 CLI 位置，不會送出任何模型請求、不會扣款。絕對不要把 key 貼到聊天裡。');
  while(true){
   await show();
-  const a=await ask('1=輸入／更換 API key  2=停用 API key  3=登記官方 CLI  Enter=結束：');
+  console.log('────────────────────────────\n要做什麼？\n  1 = 輸入／更換 API key\n  2 = 停用 API key\n  3 = 登記官方 CLI（Claude Code／Codex／Grok）\n  Enter = 結束');
+  const a=await ask('請輸入編號：');
   if(a==='1')await setKey();else if(a==='2')await clearKey();else if(a==='3')await registerCli();else break;
  }
  console.log('結束。回到 App「模型連線」頁按「重新整理」就會看到最新狀態。');

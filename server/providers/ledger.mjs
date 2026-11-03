@@ -41,13 +41,19 @@ export class ModelLedger{
  }
  summary(id){
   const m=this.models.require(id),at=this.clock(),month=monthOf(at);
-  const out={month,calls:this.callsIn(id,month),callsToday:this.callsIn(id,dayOf(at)),unsettled:Number(this.s.one("SELECT COUNT(*) AS n FROM provider_usage WHERE provider=? AND month=? AND state<>'settled'",id,month).n),spentUsd:m.price_in!==null?this.spentMicros(id,month)/MICRO:null,limit:this.limit(m,at)};
+  const out={month,calls:this.callsIn(id,month),callsToday:this.callsIn(id,dayOf(at)),unsettled:Number(this.s.one("SELECT COUNT(*) AS n FROM provider_usage WHERE provider=? AND month=? AND state<>'settled'",id,month).n),spentUsd:m.price_in!==null||this.reportedCalls(id,month)||this.chargedCalls(id,month)?this.spentMicros(id,month)/MICRO:null,reportedCostCalls:this.reportedCalls(id,month),unknownCostCalls:this.unknownCostCalls(id,month,m),limit:this.limit(m,at)};
   // The hit rate only counts calls whose provider reported cache figures; calls without them are counted separately.
   const c=this.s.one("SELECT COALESCE(SUM(json_extract(usage,'$.prompt_tokens')),0) AS p,COALESCE(SUM(json_extract(usage,'$.cached_tokens')),0) AS h FROM provider_usage WHERE provider=? AND month=? AND usage IS NOT NULL AND json_type(usage,'$.cached_tokens') IN ('integer','real')",id,month);
   out.promptTokens=Number(c.p);out.cachedTokens=Number(c.h);out.cacheHitRate=out.promptTokens?Math.round(out.cachedTokens/out.promptTokens*1000)/10:null;
   out.unreportedCacheCalls=Number(this.s.one("SELECT COUNT(*) AS n FROM provider_usage WHERE provider=? AND month=? AND usage IS NOT NULL AND json_extract(usage,'$.prompt_tokens') IS NOT NULL AND (json_type(usage,'$.cached_tokens') IS NULL OR json_type(usage,'$.cached_tokens')='null')",id,month).n);
   return out;
  }
+ // 0.1.5: calls whose charge the provider reported, and calls whose cost nobody knows (no prices, nothing reported).
+ reportedCalls(id,month){return Number(this.s.one("SELECT COUNT(*) AS n FROM provider_usage WHERE provider=? AND month=? AND json_extract(usage,'$.cost_source')='reported'",id,month).n)}
+ // Records from before 0.1.5 have no cost_source: a charge above 0 was known (shown); a 0 on a paid model without prices
+ // could have been "not reported", so it is counted as unknown rather than as free.
+ chargedCalls(id,month){return Number(this.s.one("SELECT COUNT(*) AS n FROM provider_usage WHERE provider=? AND month=? AND state='settled' AND actual_micros>0",id,month).n)}
+ unknownCostCalls(id,month,m=this.models.get(id)){const legacy=m&&m.kind==='api'&&m.key_mode==='required'&&m.price_in===null?" OR (state='settled' AND actual_micros=0 AND (usage IS NULL OR json_type(usage,'$.cost_source') IS NULL))":'';return Number(this.s.one(`SELECT COUNT(*) AS n FROM provider_usage WHERE provider=? AND month=? AND (json_extract(usage,'$.cost_source')='unknown'${legacy})`,id,month).n)}
  // Atomically checks the owner's limit and records the worst-case reservation.
  reserve({id,inputText,invocationId,characterId}){
   const m=this.models.require(id),at=this.clock(),month=monthOf(at);
@@ -66,7 +72,10 @@ export class ModelLedger{
   const row=this.s.one('SELECT * FROM provider_usage WHERE id=?',reservationId);if(!row||row.state!=='reserved')return null;
   if(actualUsd===null||!Number.isFinite(actualUsd)||actualUsd<0){this.s.run("UPDATE provider_usage SET state='unknown',usage=?,settled_at=? WHERE id=?",usage?JSON.stringify(usage):null,now(),reservationId);return {state:'unknown'}}
   const micros=usdMicros(actualUsd);
-  this.s.run("UPDATE provider_usage SET state='settled',actual_micros=?,usage=?,settled_at=? WHERE id=?",micros,usage?JSON.stringify(usage):null,now(),reservationId);
+  // 0.1.5: rows written from now on always say where their cost came from ("none": nothing was sent or nothing was charged),
+  // so only records from older versions lack it.
+  const u=usage&&usage.cost_source?usage:{...(usage||{}),cost_source:'none'};
+  this.s.run("UPDATE provider_usage SET state='settled',actual_micros=?,usage=?,settled_at=? WHERE id=?",micros,JSON.stringify(u),now(),reservationId);
   return {state:'settled',actualUsd:micros/MICRO};
  }
 }

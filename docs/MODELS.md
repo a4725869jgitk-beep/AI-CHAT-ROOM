@@ -10,7 +10,7 @@ AI聊天室 **沒有預設的模型**。每一個模型都由使用者自己加�
 |---|---|---|---|
 | **API（OpenAI 相容）** | DeepSeek、Gemini、OpenRouter（含 Qwen、Llama 等開源模型）、OpenAI API、其他相容服務 | 該服務的 API key | 依 token 計費，帳單在服務商那邊 |
 | **API・本機開源模型** | Ollama、LM Studio、vLLM 等在自己電腦上跑的模型 | 先安裝並啟動本機服務，不需要 key | 不另外花錢（用自己的電腦算） |
-| **官方 CLI（訂閱）** | Claude Code（`claude`）、Grok CLI（`grok`，實驗性）、Codex CLI（`codex`，用 ChatGPT 方案） | 安裝官方 CLI 並用自己的訂閱帳號登入 | 用掉訂閱額度，不另外計費 |
+| **官方 CLI（訂閱）** | Claude Code（`claude`）、Grok CLI（`grok`，實驗性）、Codex CLI（`codex`，用 ChatGPT 方案） | 安裝官方 CLI 並用自己的訂閱帳號登入 | 用掉訂閱額度；超出方案額度或部分模型（如 Claude Fable）可能另扣點數，以服務商帳單為準 |
 
 ChatGPT Plus／Pro 這類**聊天訂閱不能拿來接 API**；要用 OpenAI 的模型，請到 platform.openai.com 另外申請 API key（API 計費和訂閱是分開的）。
 
@@ -40,7 +40,7 @@ ChatGPT Plus／Pro 這類**聊天訂閱不能拿來接 API**；要用 OpenAI 的
 | OpenAI API | `https://api.openai.com/v1` | 見 OpenAI 官方模型列表 | platform.openai.com → API keys |
 | Ollama（本機） | `http://127.0.0.1:11434/v1` | `ollama list` 看到的名稱，例如 `qwen2.5:7b` | 不需要；先 `ollama pull <模型>` |
 | LM Studio（本機） | `http://127.0.0.1:1234/v1` | LM Studio「Developer／Local Server」頁顯示的 ID | 不需要；先載入模型並開啟 Local Server |
-| Claude（訂閱） | （官方 CLI）`claude` | `sonnet`、`opus`、`haiku` | 不需要 key；安裝 Claude Code，在一般終端機執行 `claude` 然後 `/login` |
+| Claude（訂閱） | （官方 CLI）`claude` | `sonnet`、`opus`、`haiku`、`fable`（⚠ 可能用到額外點數，見下方）或完整模型名稱 | 不需要 key；安裝 Claude Code，在一般終端機執行 `claude` 然後 `/login` |
 | Grok（訂閱，實驗性） | （官方 CLI）`grok` | `default` | 不需要 key；安裝 Grok CLI 並 `grok login` |
 | ChatGPT（Codex CLI，訂閱） | （官方 CLI）`codex` | `default`（由 Codex 決定），或你的 ChatGPT 方案可用的模型 ID | 不需要 key；`Setup-Providers.cmd` 選 `3` → `3`（codex）登記，找不到可直接下載官方版，並用 ChatGPT 帳號登入（`codex login`）。登入由 Codex 自己續期 |
 
@@ -72,6 +72,67 @@ ChatGPT Plus／Pro 這類**聊天訂閱不能拿來接 API**；要用 OpenAI 的
 - 用完時成員會回覆錯誤（`MODEL_BUDGET_EXCEEDED`／`MODEL_CALL_LIMIT`），**沒有送出、沒有扣款**
 - 想繼續用：卡片上輸入數字按 **「加值」**（金額或次數），只加在**這個月（或今天）**；下個週期回到原本的設定
 - 估算以你填的價格為準，實際扣款以服務商帳單為準；OpenRouter 會回報實際扣款，App 會改用它
+
+### Claude Fable 與額外點數
+
+Fable 不一定包含在訂閱額度裡（以 [Claude 官方說明](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan) 為準）：
+- Pro 方案、Team／Enterprise 的一般席位：從第一次使用就扣**額外用量點數（隨用隨付）**
+- Max／Ultra、進階席位：每週最多一半的額度可以用在 Fable，超過後要另外用點數（也可以改用其他模型）
+- 需要 Claude Code 2.1.255 以上（Fable 5.1）
+
+App 在模型表單選 `fable` 時會顯示這段提醒。點數的扣款發生在 Claude 那邊，App 的使用上限只計次數，看不到點數花費。
+
+## 4.5 思考強度與網路搜尋（每個模型自己選）
+
+**思考強度**：表單上列出這類服務**可能**有的等級，預設「服務預設」。**實際支援哪些等級依模型而定**：選了模型不支援的等級，服務會回錯誤，改回「服務預設」或換一個等級即可。強度越高通常想得越久、用量越多。
+
+電腦上若設了環境變數 `CLAUDE_CODE_EFFORT_LEVEL`，App 執行 Claude Code 時會把它拿掉，以這裡的設定為準（選「服務預設」就交給 Claude Code 自己決定）。
+
+| 類型 | 可選等級 | 怎麼傳給服務 |
+|---|---|---|
+| API | none、minimal、low、medium、high、xhigh | `reasoning_effort`（OpenRouter 是 `reasoning.effort`）。不是每個模型都支援每個等級，不支援時服務商會回錯誤，改回「服務預設」即可 |
+| Claude Code | low、medium、high、xhigh、max | `--effort` |
+| Codex CLI | none、minimal、low、medium、high、xhigh、max | `model_reasoning_effort`（不是每個模型都支援全部等級） |
+| Grok CLI | low、medium、high、xhigh | `--effort`。grok-4.7 不指定時是 high，一則短回覆常常先「想」上千到數千個看不見的推理 token、要等一到兩分鐘；聊天建議 **low** 或 **medium** |
+
+**網路搜尋**（預設關閉）：開啟後，成員遇到最新消息、近期事件、價格、現任人物等可能已經改變的事，會先上網查再回答，並附上來源網址；不需要查的就直接回答。
+
+| 類型 | 怎麼搜尋 | 花費 |
+|---|---|---|
+| OpenRouter | OpenRouter 的 web 外掛，固定用 Exa 引擎（每次最多 5 筆結果） | OpenRouter 另外收費（Exa 約每次 US$0.007，以 OpenRouter 當日公布的價格為準），搜尋結果也會增加輸入 token。搜尋費用和搜尋結果的長度都沒有服務商保證的上限，所以**開搜尋的模型不能用「金額上限」**（`MODEL_SEARCH_USD_LIMIT`），請用次數上限或不限制，並建議在 OpenRouter 網站替這把 key 設額度。實際扣款以 OpenRouter 回報為準，即使沒填單價也會顯示在卡片上 |
+| Claude Code | 只開放 `WebSearch`、`WebFetch` 兩個工具，最多 6 輪；仍然不能執行指令、不能讀寫檔案、不載入你的設定和 MCP | 用你的 Claude 訂閱額度（搜尋會多用幾輪） |
+| Codex CLI | 只開即時網路搜尋（`web_search="live"`），其他工具照樣全關 | 用你的 ChatGPT 方案額度 |
+| 其他 API、Grok CLI | 還不支援 | — |
+
+想讓 DeepSeek、Qwen 也能查資料：用 OpenRouter 加入那個模型（例如 `deepseek/…`、`qwen/…`），再勾「網路搜尋」。
+
+### 用 Codex（ChatGPT 方案）時的登入檢查
+
+Codex CLI 也可以用 API key 登入，那樣費用會走 OpenAI API，不是你的 ChatGPT 方案。所以 App 每次送出前都會先問 Codex 目前的登入方式：
+- 狀態查詢正常結束（exit 0）、而且只印出 `Logged in using ChatGPT` 這一行 → 照常送出
+- 用 API key 登入 → 不送出，回 `PROVIDER_CLI_API_KEY_LOGIN`（請 `codex logout` 再 `codex login` 用 ChatGPT 帳號登入）
+- 其他情況（查詢失敗、逾時、輸出看不懂）→ 不送出，回 `PROVIDER_CLI_LOGIN_UNKNOWN`
+App 不會替你登入、登出或切換登入方式。
+
+### 回覆沒有正常結束時
+
+Claude Code 要收到 `result`、Codex 要收到 `turn.completed`、API 要收到 `[DONE]` 或 `finish_reason`，才算回覆完成。沒收到就中斷時，已收到的文字（包括 Codex 一次送來、還沒顯示的文字）會保留但標成未完成（`PROVIDER_STREAM_INCOMPLETE`），不會接著自動接話，也不算「主機成功送出過一次」。回覆達到輸出上限會回 `PROVIDER_REPLY_TRUNCATED`。
+
+Claude Code 需要 2.1.259 以上的版本（`--permission-prompts` 參數）；版本太舊會回 `PROVIDER_CLI_FLAG_UNSUPPORTED`，更新 Claude Code 即可。
+
+## 4.6 訂閱只限自己使用
+
+**訂閱只限自己使用**：Claude、ChatGPT（Codex）、Grok 的官方 CLI 是用你**自己的**訂閱、給你**自己**聊天用的。不要把它分享給別人用、不要架成給多人使用的服務，也不要替別人轉發請求，這可能違反服務條款、導致帳號被停用（例如 Anthropic 明文不允許透過 Free／Pro／Max 憑證替他人轉發請求）。想讓別人也能用，請改用各家的 API key。AI聊天室 只呼叫沒改過的官方 CLI，登入完全在官方流程內完成，從不讀取或保存你的帳號憑證。
+
+## 4.7 服務地區與帳號風險（免責聲明）
+
+- **AI聊天室 不檢查你在哪裡，也不阻擋任何國家或地區使用。** 它只是在你自己的電腦上，呼叫你自己設定的服務。
+- 各服務商（例如 Anthropic、OpenAI、Google、xAI）都有自己的**支援國家／地區名單**和服務條款。在服務商不支援的地區使用、或用不符合條款的方式連線，可能違反該服務的條款，**帳號可能被限制、停用或封禁，已付的訂閱或點數也可能無法退回**。
+- 要不要使用、在哪裡使用、怎麼連線，都由使用者自己判斷並自行承擔風險。**作者與貢獻者對任何帳號限制、停用、封禁、額度或金錢損失，以及其他後果，一概不負責**（本軟體依 MIT 授權「按現狀」提供，不附任何保證）。
+- 本專案不提供、也不協助任何繞過地區限制的方法。
+- 在你所在地區本來就能合法使用的選項：**本機模型**（Ollama、LM Studio，不需要連到任何服務商），以及在當地提供服務、有 OpenAI 相容 API 的服務商（例如 DeepSeek、阿里雲百煉／通義千問、智譜 GLM、月之暗面 Kimi；網址與模型 ID 以各服務商文件為準）。
+
+> **简体中文：** AI聊天室 不检查你的所在地，也不阻止任何国家或地区使用。各服务商（Anthropic、OpenAI、Google、xAI 等）有各自的支持地区和服务条款；在不支持的地区使用可能违反其条款，**账号可能被限制、停用或封禁，已付费用可能无法退回**。是否使用及如何连接由使用者自行判断并承担风险，**作者与贡献者对任何账号封禁、额度或金钱损失及其他后果一概不负责**（MIT 授权，按现状提供，不附任何保证）。本项目不提供、也不协助绕过地区限制的方法。在当地可正常使用的选项：本机模型（Ollama、LM Studio），以及在当地提供服务、有 OpenAI 兼容 API 的服务商（如 DeepSeek、阿里云百炼／通义千问、智谱 GLM、月之暗面 Kimi，网址与模型 ID 以各服务商文档为准）。
 
 ## 5. 指定給成員
 

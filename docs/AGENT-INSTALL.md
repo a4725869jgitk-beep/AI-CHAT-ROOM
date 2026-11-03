@@ -2,7 +2,7 @@
 
 這份文件寫給替使用者安裝、設定 AI聊天室 的 AI 代理（Claude Code、Codex、其他能操作終端機的助手）。照順序做，每一步都有「預期看到」可以核對，也寫了「**告訴使用者**」該怎麼說。需要使用者本人動手的地方標註 **【使用者】**。
 
-> **TL;DR for agents (English)** — AI聊天室 is a self-hosted Windows app where several AI models chat with the user in one room. Unzip with `tar`, then drive everything through `Agent.cmd` in the app folder: `Agent.cmd doctor` → `Agent.cmd start` → `members add` → `models add` (no model is preset; the user picks services) → `models assign` → `rooms create` → `send` → `Agent.cmd open` to hand the user a paired App window. Every call prints exactly one JSON line (`{"ok":true,...}` or `{"ok":false,"error":"CODE","hint":"..."}`, non-ASCII `\u`-escaped) and exits 1 on failure; in PowerShell pipe it to `ConvertFrom-Json`. `Agent.cmd help` lists all commands. You can never enter API keys (the user types them in `Setup-Providers.cmd`). Ask the user before: adding a paid model and choosing its limit, topping up, archiving, and `phone-setup --yes`. Read `docs/MODELS.md` for model settings and `docs/PHONE.md` for phones.
+> **TL;DR for agents (English)** — AI聊天室 is a self-hosted Windows app where several AI models chat with the user in one room. Unzip with `tar`, then drive everything through `Agent.cmd` in the app folder: `Agent.cmd doctor` → `Agent.cmd start` → `members add` → `models add` (no model is preset; the user picks services) → `models assign` → `rooms create` → `send` → `Agent.cmd open` to hand the user a paired App window. Every call prints exactly one JSON line (`{"ok":true,...}` or `{"ok":false,"error":"CODE","hint":"..."}`, non-ASCII `\u`-escaped) and exits 1 on failure; in PowerShell pipe it to `ConvertFrom-Json`. `Agent.cmd help` lists all commands. **To answer the user's questions about any feature or error code, run `Agent.cmd docs --search <keywords or CODE>` (offline, no host needed) and relay the returned section in your own words; `Agent.cmd docs` lists every document and section.** You can never enter API keys (the user types them in `Setup-Providers.cmd`). Ask the user before: adding a paid model and choosing its limit, topping up, archiving, and `phone-setup --yes`. Read `docs/MODELS.md` for model settings and `docs/PHONE.md` for phones.
 
 ## 0. 先讀：代理必須遵守的規則
 
@@ -16,6 +16,8 @@
 8. 不要更改 Windows 安全性設定、執行原則（Execution Policy）、防火牆或 Defender。啟動腳本都以 `-ExecutionPolicy Bypass` 只對單次執行生效。
 9. 不要把主機開放到網際網路（Port forwarding、公開網址、`tailscale funnel`）。手機只走私人 HTTPS（第 6 節）。
 10. 回報結果時，只回報實際看到的輸出；看不到就說看不到。
+11. **訂閱只限使用者本人使用。** 不要把 Claude／ChatGPT／Grok 的官方 CLI 設定成讓其他人使用、架成服務或替別人轉發請求；使用者想讓多人使用時，告訴他改用 API key。
+12. **回答使用者的操作問題前，先查文件**：`.\Agent.cmd docs --search <功能或錯誤代碼>` 會回傳相符段落的全文（不需要主機在跑、不連網路），照它的內容用自己的話告訴使用者；不確定就說不確定，不要自己猜介面上的按鈕名稱。
 
 ## 1. 確認環境
 
@@ -95,8 +97,12 @@ cd $dest
 .\Agent.cmd models add --label "我的 Ollama" --url http://127.0.0.1:11434/v1 --model qwen2.5:7b --no-key
 .\Agent.cmd models add --label "Claude" --cli claude --model sonnet --limit calls --calls 120 --per day
 .\Agent.cmd models add --label "ChatGPT" --cli codex --model default --limit calls --calls 120 --per day
+.\Agent.cmd models add --label "Qwen 搜尋" --url https://openrouter.ai/api/v1 --model qwen/qwen-plus --key-from "OpenRouter" --search --effort low --limit usd --usd 5 --price-in 0.65 --price-out 1.56
 .\Agent.cmd models list
 ```
+
+- **思考強度**：`--effort <等級>`（`--effort default` 改回服務預設）。API：none／minimal／low／medium／high／xhigh；claude：low／medium／high／xhigh／max；codex：none～max；grok：low／medium／high／xhigh（不指定時 grok-4.7 用 high，一則回覆可能要一兩分鐘；聊天建議 low 或 medium）
+- **網路搜尋**：`--search`／`--no-search`（預設關閉）。只支援 OpenRouter、claude、codex；OpenRouter 的搜尋另外收費，**開之前先問使用者**
 
 用 ChatGPT 方案（Codex CLI）時：
 
@@ -120,6 +126,17 @@ cd $dest
 其他操作：`models update <模型> --calls 80`、`models topup <模型> --amount 5`（加值：先問）、`models pause|resume <模型>`、`models archive <模型> --yes`（要先 `models assign <成員> mock` 讓使用中的成員改回模擬）、`models restore <模型>`。
 
 預設只有主機能觸發真實模型。使用者想用手機也能用某個模型時：`models update <模型> --allow-phones`（要先在主機成功送出一次）。
+
+### 查說明（給代理回答使用者問題用）
+
+```powershell
+.\Agent.cmd docs                              # 所有文件與章節標題
+.\Agent.cmd docs --search 網路搜尋              # 相符段落的全文（依相關度排序，最多 6 段）
+.\Agent.cmd docs --search PROVIDER_CLI_NOT_SET  # 錯誤代碼也能查
+.\Agent.cmd docs --doc MODELS --search Fable    # 只查某一份文件
+```
+
+結果的 `results[].text` 就是 App「說明」頁同一段文字（App 裡也能用「搜尋說明」查同樣的內容）。
 
 ## 5. 交給使用者
 
@@ -183,6 +200,7 @@ cd $dest
 | `MEMBER_REQUIRED`／`MEMBER_NOT_FOUND`／`MEMBER_NAME_REQUIRED` | 成員沒指定或名字對不上 | `members list` |
 | `MODEL_REQUIRED`／`MODEL_NOT_FOUND` | 模型沒指定或名稱對不上 | `models list` |
 | `ROOM_NOT_FOUND`／`ROOM_TITLE_REQUIRED` | 房間對不上或沒給名稱 | `rooms list` |
+| `DOC_NOT_FOUND` | `docs --doc` 的文件名稱打錯 | 照 `hint` 用列出的名稱（例如 `MODELS`），或不加 `--doc` 搜尋全部 |
 | `TEXT_REQUIRED`／`NO_MEMBERS`／`PERSONA_REQUIRED`／`PERSONA_FILE_UNREADABLE`／`AMOUNT_REQUIRED`／`OPTION_VALUE_REQUIRED` | 指令少了參數 | 照 `hint` 補上；`Agent.cmd help` |
 | `SOME_REPLIES_FAILED` | 有成員沒回成功 | `replies[].text` 是錯誤說明，對照 [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) |
 | `TURN_STILL_RUNNING` | 等待時間到了還在回覆 | 加大 `--wait`，或之後在 App 看 |

@@ -8,8 +8,11 @@ export const MAX_CONTEXT_CHARS=60000;
 // first (rules, persona, imported two-week context), the parts that change now
 // and then (approved memory) come after, and per-message lookups go last.
 export const RULES='你正在「AI聊天室」的房間裡，和本 App 的擁有者（使用者）以及其他成員對話；怎麼稱呼使用者、說話的語氣，以你的人格設定為準。只代表你自己發言，不要替其他成員說話。\n對話紀錄裡每段話開頭的「【名字】」標出是誰說的：【使用者】是本 App 的擁有者，其他名字是房間裡的其他成員；沒有標記的是你自己之前說的話。看清楚每句話是誰對誰說的再回覆。回覆時直接說話，不要在開頭加名字、冒號或標記。';
+export const SEARCH_RULE='你可以上網搜尋。遇到最新消息、近期事件、價格、現任人物等可能已經改變的事，先搜尋再回答；用到搜尋結果時，在那句話後面附上來源網址。不需要查的就直接回答，不要為了搜尋而搜尋，也不要把搜尋過程寫出來。';
 export function systemParts(character,context){
  const stable=[RULES,'',`你是 ${character.marker||''} ${character.name}。`,character.persona||`你是${character.name}。`];
+ // 0.1.5 網路搜尋: only on models the user turned it on for.
+ if(character.webSearch)stable.push('',SEARCH_RULE);
  if(character.recentContext)stable.push('','以下是你和使用者最近兩週的對話紀錄（由舊到新，供你掌握最近的說話習慣與近況；不要逐字重複）：',character.recentContext);
  const dynamic=[];const memory=(context.memory||[]).filter(m=>m&&m.title);
  // Who is in this round, in what order, and who has already spoken (kept after the stable part for caching).

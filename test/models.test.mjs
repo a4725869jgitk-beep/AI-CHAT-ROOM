@@ -107,7 +107,7 @@ test('HTTP connector: owner prices or a reported charge settle the cost; local m
  const {models,ledger,keys}=await setup(t);const d=models.add(API,'o');await keys.save(d.id,KEY);const calls=[];
  const fetchImpl=async(url,init)=>{calls.push({url:String(url),init});return sse([delta('你'),delta('好'),...done()])};
  const c=new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl});
- assert.deepEqual(c.validate({provider:d.id,model:'anything',billingMode:'x'}),{provider:d.id,model:'deepseek-flash',effort:'normal',billingMode:'paid_api'},'the row decides');
+ assert.deepEqual(c.validate({provider:d.id,model:'anything',billingMode:'x'}),{provider:d.id,model:'deepseek-flash',effort:'default',billingMode:'paid_api'},'the row decides');
  let usage;assert.equal(await drain(c.send(ctx(),{character,config:c.validate(),onUsage:u=>usage=u})),'你好');
  assert.equal(calls[0].url,'https://api.deepseek.com/chat/completions');assert.equal(calls[0].init.redirect,'error');assert.equal(calls[0].init.headers.Authorization,'Bearer '+KEY);
  const body=JSON.parse(calls[0].init.body);assert.equal(body.model,'deepseek-flash');assert.equal(body.stream,true);assert.equal(body.max_tokens,4096);assert.ok(!('tools' in body));
@@ -116,7 +116,7 @@ test('HTTP connector: owner prices or a reported charge settle the cost; local m
  const or=models.add({kind:'api',label:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1',model:'qwen/qwen-plus',keyMode:'required',keyFrom:d.id},'o');
  const orCalls=[];const o=new OpenAICompatibleConnector(or.id,{models,keys,ledger,fetchImpl:async(u,init)=>{orCalls.push(init);return sse([delta('hi'),...done({prompt_tokens:5,completion_tokens:1,cost:0.0042})])}});
  assert.equal(await drain(o.send(ctx(),{character,config:o.validate()})),'hi');assert.equal(orCalls[0].headers.Authorization,'Bearer '+KEY);assert.equal(orCalls[0].headers['X-Title'],'AI Chatroom');
- assert.equal(ledger.summary(or.id).spentUsd,null,'no prices: spend shown as unknown, not tracked');
+ {const sm=ledger.summary(or.id);assert.equal(sm.spentUsd,0.0042,'no prices, but the charge OpenRouter reported is shown');assert.equal(sm.reportedCostCalls,1);assert.equal(sm.unknownCostCalls,0)}
  // Local model: no key, no Authorization header, cost 0 and settled.
  const local=models.add({kind:'api',label:'Ollama',baseUrl:'http://127.0.0.1:11434/v1',model:'llama3',keyMode:'none'},'o');const lc=[];
  const l=new OpenAICompatibleConnector(local.id,{models,keys,ledger,fetchImpl:async(u,init)=>{lc.push({u:String(u),init});return sse([delta('ok'),...done()])}});
@@ -135,7 +135,7 @@ test('HTTP connector: HTTP errors map to fixed codes and cost nothing; mid-strea
   await assert.rejects(run(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>new Response('{"error":"x"}',{status})})),new RegExp(code));
  assert.equal(ledger.summary(d.id).spentUsd,0,'refused requests are settled at zero');
  await assert.rejects(run(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>{throw new TypeError('fetch failed')}})),/PROVIDER_NETWORK_ERROR/);
- await assert.rejects(run(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>sse([delta('半')])})),/PROVIDER_STREAM_INTERRUPTED/);
+ await assert.rejects(run(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>sse([delta('半')])})),/PROVIDER_STREAM_INCOMPLETE/,'text without a final event is unfinished, not a success');
  const g=ledger.summary(d.id);assert.equal(g.unsettled,1);assert.ok(g.spentUsd>0.004,'kept at worst case');
  await assert.rejects(run(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>sse([delta('x')],{type:'application/json'})})),/PROVIDER_STREAM_INVALID/);
  let seen;const hang=new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:(u,init)=>{seen=init.signal;return new Promise((_,rej)=>init.signal.addEventListener('abort',()=>rej(init.signal.reason)))}});
@@ -169,6 +169,9 @@ test('CLI connector: claude runs tool-less in a sandbox with the API-key env str
  const g=new CliConnector(gm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:(f,args,opts)=>{gs={args,opts};return fakeChild(['哈囉，我是 Grok'])}});
  assert.equal(await drain(g.send(ctx('嗨'),{character:{id:'g',marker:'⚫',name:'Grok',persona:'你是 Grok。'},config:{}})),'哈囉，我是 Grok');
  assert.ok(!gs.args.includes('--always-approve'));assert.equal(gs.args.at(-2),'-p');assert.match(gs.args.at(-1),/你是 Grok。[\s\S]*嗨/);assert.equal(gs.args[gs.args.indexOf('--cwd')+1],join(dir,'grok'));
+ assert.ok(!gs.args.includes('--effort'),'no effort chosen: the CLI default applies');
+ models.update(gm.id,{effort:'low'},'o');await drain(g.send(ctx('嗨'),{character:{id:'g',marker:'⚫',name:'Grok',persona:'你是 Grok。'},config:{}}));
+ assert.equal(gs.args[gs.args.indexOf('--effort')+1],'low','a chosen effort reaches Grok CLI before -p');assert.ok(gs.args.indexOf('--effort')<gs.args.indexOf('-p'));
  assert.deepEqual(cleanEnv({XAI_API_KEY:'k',xai_api_key:'k',PATH:'p'}),{PATH:'p'});
  await assert.rejects(registry.set('claude','C:/x/claude.cmd'),/PROVIDER_CLI_PATH_INVALID/);
  assert.equal(cliErrorCode('Not logged in · Please run /login',true),'PROVIDER_CLI_NOT_LOGGED_IN');assert.equal(cliErrorCode("error: unknown option '--safe-mode'",false),'PROVIDER_CLI_FLAG_UNSUPPORTED');
@@ -218,7 +221,7 @@ test('app: the owner adds a model on the host, assigns it, a member replies thro
  assert.ok((await get('/api/providers')).some(p=>p.id===m.id&&p.connected),'members can pick it');
  await keys.save(m.id,KEY);assert.equal((await get('/api/models')).models[0].ready,true);
  assert.equal((await post('/api/characters/blue/config',{provider:m.id},proxied)).statusCode,403,'switching to a real model is host-only');
- const cfg=await post('/api/characters/blue/config',{provider:m.id});assert.equal(cfg.statusCode,200,cfg.body);assert.deepEqual(cfg.json(),{provider:m.id,model:'deepseek-flash',effort:'normal',billingMode:'paid_api'});
+ const cfg=await post('/api/characters/blue/config',{provider:m.id});assert.equal(cfg.statusCode,200,cfg.body);assert.deepEqual(cfg.json(),{provider:m.id,model:'deepseek-flash',effort:'default',billingMode:'paid_api'});
  assert.deepEqual((await get('/api/models')).models[0].users.map(u=>u.id),['blue']);
  const room=(await post('/api/rooms',{title:'真實'})).json();
  const turn=(await post(`/api/rooms/${room.id}/messages`,{body:'你是誰',clientMsgId:'c1',members:['blue']})).json();
@@ -260,16 +263,16 @@ test('CLI connector: Codex CLI on the ChatGPT plan — tool-less, read-only, per
  assert.ok(MODEL_EXAMPLES.some(e=>e.cli==='codex'),'the form offers a Codex example');
  const xm=models.add({kind:'cli',label:'ChatGPT（Codex）',cli:'codex',model:'default'},'o');
  const lines=[{type:'thread.started',thread_id:'x'},{type:'error',message:'Reconnecting... 1/5'},{type:'item.completed',item:{id:'r',type:'reasoning',text:'想一下'}},{type:'item.completed',item:{id:'a',type:'agent_message',text:'我在。'}},{type:'turn.completed',usage:{input_tokens:900,cached_input_tokens:800,output_tokens:4}}];
- let spawned,prompt='';const c=new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(file,args,opts)=>{spawned={file,args,opts,ch:fakeChild(lines,{closeAfter:60000})};const f=args.find(a=>a.startsWith('model_instructions_file='));if(f)prompt=readFileSync(JSON.parse(f.slice(24)),'utf8');return spawned.ch}});
+ let spawned,prompt='';const c=new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(file,args,opts)=>{if(args[0]==='login')return fakeChild(['Logged in using ChatGPT\n']);spawned={file,args,opts,ch:fakeChild(lines,{closeAfter:60000})};const f=args.find(a=>a.startsWith('model_instructions_file='));if(f)prompt=readFileSync(JSON.parse(f.slice(24)),'utf8');return spawned.ch}});
  process.env.OPENAI_API_KEY='x';process.env.CODEX_API_KEY='x';t.after(()=>{delete process.env.OPENAI_API_KEY;delete process.env.CODEX_API_KEY});
  let usage;assert.equal(await drain(c.send(ctx('今天好嗎'),{character,config:c.validate(),onUsage:u=>usage=u})),'我在。');
  const a=spawned.args;assert.equal(a[0],'exec');assert.ok(a.includes('--json')&&a.includes('--ephemeral')&&a.includes('--ignore-user-config')&&a.includes('--skip-git-repo-check'));
  assert.equal(a[a.indexOf('--sandbox')+1],'read-only');assert.equal(a[a.indexOf('-C')+1],join(dir,'codex'));assert.ok(!a.includes('-m'),'model "default" leaves the choice to Codex');assert.equal(a.at(-1),'-');
  for(const off of ['features.shell_tool=false','web_search="disabled"','include_environment_context=false'])assert.ok(a.includes(off),off);
  assert.match(prompt,/你是測試黃。/);assert.match(spawned.ch.input(),/【使用者】今天好嗎/);assert.ok(!('OPENAI_API_KEY' in spawned.opts.env)&&!('CODEX_API_KEY' in spawned.opts.env));assert.equal(usage.cachedTokens,800);
- await assert.rejects(drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:()=>fakeChild([{type:'turn.failed',error:{message:'Not logged in. Run codex login.'}}],{code:1})}).send(ctx(),{character,config:{}})),/PROVIDER_CLI_NOT_LOGGED_IN/);
+ await assert.rejects(drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:(f,a)=>a[0]==='login'?fakeChild(['Logged in using ChatGPT\n']):fakeChild([{type:'turn.failed',error:{message:'Not logged in. Run codex login.'}}],{code:1})}).send(ctx(),{character,config:{}})),/PROVIDER_CLI_NOT_LOGGED_IN/);
  await registry.set('codex',exe,{compat:true});let compat;
- assert.equal(await drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(f,args)=>{compat={args,ch:fakeChild(lines)};return compat.ch}}).send(ctx('嗨'),{character,config:{}})),'我在。');
+ assert.equal(await drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(f,args)=>{if(args[0]==='login')return fakeChild(['Logged in using ChatGPT\n']);compat={args,ch:fakeChild(lines)};return compat.ch}}).send(ctx('嗨'),{character,config:{}})),'我在。');
  assert.ok(!compat.args.some(x=>x.startsWith('model_instructions_file=')));assert.match(compat.ch.input(),/你是測試黃。[\s\S]*嗨/);
  assert.equal(cliErrorCode('Instructions are not valid',true),'PROVIDER_CLI_INSTRUCTIONS_REJECTED');
 });
@@ -283,4 +286,178 @@ test('Setup-Providers: the Codex download is checked against the registry sha512
  assert.equal(exe,join(dir,'9.9.9',...CODEX_EXE));
  const tampered=async url=>url.endsWith('.tgz')?new Response(Buffer.from('other bytes')):new Response(JSON.stringify(reg[url]));
  await assert.rejects(downloadCodex(await tmp(),{fetchImpl:tampered,log:quiet,confirm:async()=>true,unpack:async()=>true}),/CODEX_INTEGRITY_MISMATCH/);
+});
+
+test('0.1.5 思考強度 and 網路搜尋: only what each service offers; OpenRouter gets its web plugin, others get reasoning_effort; Claude and Codex get the right flags',async t=>{
+ const {models,ledger,keys}=await setup(t);
+ const {claudeArgs,codexArgs,CLAUDE_SEARCH_TURNS}=await import('../server/providers/cli-connector.mjs');const {SEARCH_RULE}=await import('../server/providers/messages.mjs');
+ // Validation: the effort must exist for that service; search only where the service can search.
+ assert.throws(()=>models.add({...API,label:'A',effort:'max'},'o'),/MODEL_EFFORT_INVALID/);
+ assert.throws(()=>models.add({...API,label:'B',webSearch:true},'o'),/MODEL_SEARCH_UNSUPPORTED/,'DeepSeek direct has no search');
+ assert.throws(()=>models.add({kind:'cli',label:'G',cli:'grok',model:'default',effort:'max'},'o'),/MODEL_EFFORT_INVALID/,'grok has low/medium/high/xhigh only');
+ assert.throws(()=>models.add({kind:'cli',label:'G2',cli:'grok',model:'default',webSearch:true},'o'),/MODEL_SEARCH_UNSUPPORTED/);
+ const d=models.add({...API,effort:'high'},'o');await keys.save(d.id,KEY);assert.equal(d.effort,'high');assert.equal(d.web_search,0);
+ const or=models.add({kind:'api',label:'Qwen 搜尋',baseUrl:'https://openrouter.ai/api/v1',model:'qwen/qwen-plus',keyMode:'required',keyFrom:d.id,effort:'low',webSearch:true},'o');
+ const sent=[];const fetchImpl=async(u,init)=>{sent.push(JSON.parse(init.body));return sse([delta('好'),...done()])};
+ await drain(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl}).send(ctx(),{character,config:{}}));
+ await drain(new OpenAICompatibleConnector(or.id,{models,keys,ledger,fetchImpl}).send(ctx(),{character,config:{}}));
+ assert.equal(sent[0].reasoning_effort,'high');assert.ok(!sent[0].plugins);assert.ok(!sent[0].messages[0].content.includes(SEARCH_RULE));
+ assert.deepEqual(sent[1].reasoning,{effort:'low'});assert.ok(!('reasoning_effort' in sent[1]));assert.equal(sent[1].plugins[0].id,'web');assert.ok(sent[1].messages[0].content.includes(SEARCH_RULE),'the member is told it can search and should cite');
+ // Editing: clearing the effort and turning search off; moving off OpenRouter with search on is refused.
+ assert.equal(models.update(or.id,{effort:'',webSearch:false},'o').effort,null);
+ models.update(or.id,{webSearch:true},'o');assert.throws(()=>models.update(or.id,{baseUrl:'https://api.deepseek.com'},'o'),/MODEL_SEARCH_UNSUPPORTED/);
+ // Claude: tool-less by default; search allows only WebSearch/WebFetch for a few turns; effort becomes --effort.
+ const plain=claudeArgs({model:'sonnet'},'p.txt');assert.equal(plain[plain.indexOf('--tools')+1],'');assert.equal(plain[plain.indexOf('--max-turns')+1],'1');assert.ok(!plain.includes('--effort'));
+ const s=claudeArgs({model:'opus',effort:'xhigh',webSearch:true},'p.txt');
+ assert.equal(s[s.indexOf('--tools')+1],'WebSearch,WebFetch');assert.equal(s[s.indexOf('--allowedTools')+1],'WebSearch,WebFetch');assert.equal(s[s.indexOf('--max-turns')+1],String(CLAUDE_SEARCH_TURNS));assert.equal(s[s.indexOf('--effort')+1],'xhigh');
+ assert.ok(s.includes('--safe-mode')&&s.includes('--strict-mcp-config')&&s.includes('--no-session-persistence'),'still no MCP, no settings, nothing saved');
+ // Codex: live search and reasoning effort only when chosen.
+ const x=codexArgs({model:'default',effort:'high',webSearch:true},'sb','p.txt');assert.ok(x.includes('web_search="live"'));assert.ok(x.includes('model_reasoning_effort="high"'));assert.ok(x.includes('features.shell_tool=false'));
+ const y=codexArgs({model:'default'},'sb','p.txt');assert.ok(y.includes('web_search="disabled"'));assert.ok(!y.some(a=>a.startsWith('model_reasoning_effort')));
+});
+test('0.1.5 Claude with 網路搜尋: text written before and after a search stays apart',async t=>{
+ const {models,ledger}=await setup(t);const dir=await tmp(),exe=join(dir,'claude.exe');await writeFile(exe,'x');const registry=new CliRegistry({directory:dir});await registry.set('claude',exe);
+ const cm=models.add({kind:'cli',label:'Claude 搜尋',cli:'claude',model:'opus',webSearch:true},'o');let args,prompt='';
+ const ev=(e)=>({type:'stream_event',event:e});
+ const lines=[ev({type:'message_start'}),ev({delta:{type:'text_delta',text:'我查一下。'}}),ev({type:'message_start'}),ev({delta:{type:'text_delta',text:'結果在這。'}}),{type:'result',is_error:false,result:'結果在這。'}];
+ const c=new CliConnector(cm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(f,a)=>{args=a;prompt=readFileSync(a[a.indexOf('--system-prompt-file')+1],'utf8');return fakeChild(lines,{closeAfter:60000})}});
+ assert.equal(await drain(c.send(ctx(),{character,config:c.validate()})),'我查一下。\n\n結果在這。');
+ assert.equal(args[args.indexOf('--tools')+1],'WebSearch,WebFetch');assert.match(prompt,/你可以上網搜尋/);
+});
+
+// Codex review of 0.1.5 (F1–F7): each fix keeps a test that failed before it.
+test('review F1: a cancel during the preparation stops before any CLI starts or any HTTP request is sent',async t=>{
+ const {models,ledger,keys}=await setup(t);const dir=await tmp(),exe=join(dir,'claude.exe');await writeFile(exe,'x');
+ const ac=new AbortController(),registry=new CliRegistry({directory:dir});await registry.set('claude',exe);
+ const slow={read:()=>registry.read(),entry:async cli=>{ac.abort();return registry.entry(cli)}};
+ const cm=models.add({kind:'cli',label:'Claude',cli:'claude',model:'sonnet'},'o');let spawned=0;
+ await assert.rejects(drain(new CliConnector(cm.id,{models,ledger,registry:slow,sandbox:dir,platform:'win32',spawnImpl:()=>{spawned++;return fakeChild([])}}).send(ctx(),{character,config:{},signal:ac.signal})),/CANCELLED/);
+ assert.equal(spawned,0);assert.equal(ledger.summary(cm.id).calls,0,'nothing reserved');
+ const d=models.add(API,'o');await keys.save(d.id,KEY);const ac2=new AbortController();let fetched=0;
+ const k2={load:async id=>{ac2.abort();return keys.load(id)}};
+ await assert.rejects(drain(new OpenAICompatibleConnector(d.id,{models,keys:k2,ledger,fetchImpl:async()=>{fetched++;return sse([delta('x'),...done()])}}).send(ctx(),{character,config:{},signal:ac2.signal})),/CANCELLED/);
+ assert.equal(fetched,0);assert.equal(ledger.summary(d.id).calls,0);
+});
+test('review F3 (r2): a searching model cannot use a USD budget, since the search cost has no guaranteed bound; OpenRouter is told to use Exa',async t=>{
+ const {models,ledger,keys}=await setup(t);const base={kind:'api',label:'OR',baseUrl:'https://openrouter.ai/api/v1',model:'qwen/qwen-plus',keyMode:'required',priceIn:1,priceOut:1};
+ assert.throws(()=>models.add({...base,limitMode:'usd',limitUsd:0.5,webSearch:true},'o'),/MODEL_SEARCH_USD_LIMIT/);
+ const or=models.add({...base,limitMode:'usd',limitUsd:0.5},'o');await keys.save(or.id,KEY);
+ assert.throws(()=>models.update(or.id,{webSearch:true},'o'),/MODEL_SEARCH_USD_LIMIT/,'turning search on under a USD budget is refused too');
+ assert.equal(models.update(or.id,{webSearch:true,limitMode:'calls',limitCalls:20,limitPeriod:'day'},'o').web_search,1);
+ // A row that somehow holds both (edited database) is refused before anything is reserved or sent.
+ models.s.run("UPDATE models SET limit_mode='usd',limit_usd=0.5,limit_calls=NULL WHERE id=?",or.id);let sent=0;
+ await assert.rejects(drain(new OpenAICompatibleConnector(or.id,{models,keys,ledger,fetchImpl:async()=>{sent++;return sse([delta('x'),...done()])}}).send(ctx(),{character,config:{}})),/MODEL_SEARCH_USD_LIMIT/);assert.equal(sent,0);assert.equal(ledger.summary(or.id).calls,0);
+ models.s.run("UPDATE models SET limit_mode='calls',limit_usd=NULL,limit_calls=20,limit_period='day' WHERE id=?",or.id);const bodies=[];
+ await drain(new OpenAICompatibleConnector(or.id,{models,keys,ledger,fetchImpl:async(u,init)=>{bodies.push(JSON.parse(init.body));return sse([delta('x'),...done({prompt_tokens:10,completion_tokens:1,cost:0.0071})])}}).send(ctx(),{character,config:{}}));
+ assert.equal(bodies[0].plugins[0].engine,'exa');assert.equal(ledger.summary(or.id).spentUsd,0.0071);
+});
+test('review F4: Codex signed in with an API key (or an unknown way) is refused before anything is sent',async t=>{
+ const {models,ledger}=await setup(t);const {codexLoginKind}=await import('../server/providers/cli-connector.mjs');
+ assert.equal(codexLoginKind('Logged in using ChatGPT'),'chatgpt');assert.equal(codexLoginKind({text:'Logged in using ChatGPT\n',code:1}),'unknown','a failing exit is never a ChatGPT login');assert.equal(codexLoginKind({text:'Logged in using ChatGPT',code:0,timedOut:true}),'unknown');assert.equal(codexLoginKind({text:'error: could not read auth; expected "Logged in using ChatGPT"',code:0}),'unknown','a diagnostic line that mentions the success text is not a success');assert.equal(codexLoginKind('Logged in using an API key - sk-…'),'api_key');assert.equal(codexLoginKind('Not logged in'),'none');assert.equal(codexLoginKind(''),'unknown');
+ const dir=await tmp(),exe=join(dir,'codex.exe');await writeFile(exe,'x');const registry=new CliRegistry({directory:dir});await registry.set('codex',exe);
+ const xm=models.add({kind:'cli',label:'ChatGPT',cli:'codex',model:'default'},'o');
+ for(const [status,code] of [['Logged in using an API key - sk-proj-***','PROVIDER_CLI_API_KEY_LOGIN'],['Not logged in','PROVIDER_CLI_NOT_LOGGED_IN'],['something new','PROVIDER_CLI_LOGIN_UNKNOWN']]){
+  let execs=0;await assert.rejects(drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:(f,a)=>{if(a[0]==='login')return fakeChild([status+'\n']);execs++;return fakeChild([])}}).send(ctx(),{character,config:{}})),new RegExp(code));assert.equal(execs,0,code);
+ }
+ assert.equal(ledger.summary(xm.id).calls,0);
+});
+test('review F5: text without the final event is unfinished for Claude, Codex and HTTP; a length stop is reported',async t=>{
+ const {models,ledger,keys}=await setup(t);const dir=await tmp();for(const n of ['claude','codex'])await writeFile(join(dir,n+'.exe'),'x');
+ const registry=new CliRegistry({directory:dir});await registry.set('claude',join(dir,'claude.exe'));await registry.set('codex',join(dir,'codex.exe'));
+ const cm=models.add({kind:'cli',label:'C',cli:'claude',model:'sonnet'},'o'),xm=models.add({kind:'cli',label:'X',cli:'codex',model:'default'},'o');
+ const run=(id,lines)=>drain(new CliConnector(id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(f,a)=>a[0]==='login'?fakeChild(['Logged in using ChatGPT\n']):fakeChild(lines)}).send(ctx(),{character,config:{}}));
+ await assert.rejects(run(cm.id,[{type:'stream_event',event:{delta:{type:'text_delta',text:'說到一半'}}}]),/PROVIDER_STREAM_INCOMPLETE/);
+ await assert.rejects(run(xm.id,[{type:'item.completed',item:{type:'agent_message',text:'說到一半'}}]),/PROVIDER_STREAM_INCOMPLETE/);
+ assert.ok(!models.firstSendDone(cm.id)&&!models.firstSendDone(xm.id),'an unfinished reply does not count as a first successful send');
+ const d=models.add(API,'o');await keys.save(d.id,KEY);const http=events=>drain(new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>sse(events)}).send(ctx(),{character,config:{}}));
+ await assert.rejects(http([delta('半'),{choices:[],usage:{prompt_tokens:5,completion_tokens:1}}]),/PROVIDER_STREAM_INCOMPLETE/,'usage alone is not an ending');
+ await assert.rejects(http([delta('長'),{choices:[{delta:{},finish_reason:'length'}]},...done()]),/PROVIDER_REPLY_TRUNCATED/);
+ assert.equal(await http([delta('好'),{choices:[{delta:{},finish_reason:'stop'}],usage:{prompt_tokens:5,completion_tokens:1}}]),'好','finish_reason without [DONE] is a proper ending');
+});
+test('review F6/F7: unknown costs are counted apart from reported ones; an inherited Claude effort setting is not passed on',async t=>{
+ const {models,ledger,keys}=await setup(t);const local=models.add({...API,label:'NP',priceIn:undefined,priceOut:undefined,priceCached:undefined,limitMode:'none'},'o');await keys.save(local.id,KEY);
+ const free=models.add({kind:'api',label:'Ollama',baseUrl:'http://127.0.0.1:11434/v1',model:'m',keyMode:'none'},'o');
+ await drain(new OpenAICompatibleConnector(free.id,{models,keys,ledger,fetchImpl:async()=>sse([delta('x'),...done()])}).send(ctx(),{character,config:{}}));assert.equal(ledger.summary(free.id).unknownCostCalls,0,'a local model costs nothing, it is not unknown');
+ await drain(new OpenAICompatibleConnector(local.id,{models,keys,ledger,fetchImpl:async()=>sse([delta('x'),...done()])}).send(ctx(),{character,config:{}}));
+ const s=ledger.summary(local.id);assert.equal(s.unknownCostCalls,1);assert.equal(s.spentUsd,null,'no prices and nothing reported: not shown as US$0');
+ assert.ok(!('CLAUDE_CODE_EFFORT_LEVEL' in cleanEnv({CLAUDE_CODE_EFFORT_LEVEL:'max',PATH:'x'})));
+});
+test('review F2: a follow-up is checked again: withdrawing phone permission mid-turn keeps the next member from replying',async t=>{
+ const calls=[];const {f,keys,post,get}=await appFixture(t,async()=>{calls.push(1);return sse([delta('好'),...done()])});
+ const m=(await post('/api/models',{...API,limitMode:'calls',limitCalls:50,limitPeriod:'day',allowPhones:true})).json();await keys.save(m.id,KEY);
+ assert.equal((await post('/api/characters/claude/config',{provider:m.id})).statusCode,200);
+ const room=(await post('/api/rooms',{title:'接話'})).json();
+ const settle=async tid=>{for(let i=0;i<300&&(await get(`/api/rooms/${room.id}/turns`)).find(x=>x.id===tid).status==='running';i++)await new Promise(r=>setTimeout(r,10))};
+ await settle((await post(`/api/rooms/${room.id}/messages`,{body:'主機先送一次',clientMsgId:'h1',members:['claude']})).json().turnId);assert.equal(calls.length,1);
+ const code=(await post('/api/devices/code',{})).json().code,phone=await f.app.inject({method:'POST',url:'/api/pair',headers:{origin:'https://phone.example',host:'phone.example'},payload:{code,label:'Phone'}});
+ const ph={cookie:phone.headers['set-cookie'].split(';')[0],origin:'https://phone.example',host:'phone.example','x-chatroom-action':'1'};
+ let release;const gate=new Promise(r=>release=r);
+ f.mock.send=async function*(){await gate;yield '我說完了 @測試綠 換妳'};
+ const turn=(await post(`/api/rooms/${room.id}/messages`,{body:'手機發的',clientMsgId:'p1',members:['blue'],followUp:{policy:'mention',limit:2,pool:['blue','claude']}},ph)).json();
+ assert.equal(turn.followUp.policy,'mention');
+ assert.equal((await post(`/api/models/${m.id}`,{allowPhones:false})).json().allowPhones,false);
+ release();await settle(turn.turnId);
+ assert.equal(calls.length,1,'the withdrawn permission is respected: no request for the follow-up');
+ assert.ok(!(await get(`/api/rooms/${room.id}/messages`)).some(x=>x.turn_id===turn.turnId&&x.character_id==='claude'));
+});
+
+test('review r2: the permission is checked again after waiting in the model queue; Codex text without the final event is kept',async t=>{
+ const {models,ledger,keys}=await setup(t);const d=models.add(API,'o');await keys.save(d.id,KEY);let fetched=0;
+ const conn=new OpenAICompatibleConnector(d.id,{models,keys,ledger,fetchImpl:async()=>{fetched++;return sse([delta('x'),...done()])}});
+ await assert.rejects(drain(conn.send(ctx(),{character,config:{},authorize:()=>{throw Object.assign(Error('SENDER_PERMISSION_CHANGED'),{code:'SENDER_PERMISSION_CHANGED'})}})),/SENDER_PERMISSION_CHANGED/);
+ assert.equal(fetched,0);const s=ledger.summary(d.id);assert.equal(s.unsettled,0);assert.equal(s.spentUsd,0,'refused at dispatch: settled at zero, not kept at worst case');
+ const dir=await tmp(),exe=join(dir,'codex.exe');await writeFile(exe,'x');const registry=new CliRegistry({directory:dir});await registry.set('codex',exe);
+ const xm=models.add({kind:'cli',label:'X',cli:'codex',model:'default'},'o');let spawned=0;
+ await assert.rejects(drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:(f,a)=>{if(a[0]==='login')return fakeChild(['Logged in using ChatGPT\n']);spawned++;return fakeChild([])}}).send(ctx(),{character,config:{},authorize:()=>{throw Object.assign(Error('SENDER_PERMISSION_CHANGED'),{code:'SENDER_PERMISSION_CHANGED'})}})),/SENDER_PERMISSION_CHANGED/);assert.equal(spawned,0);
+ const got=[];await assert.rejects((async()=>{for await(const x of new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',exitGraceMs:1,spawnImpl:(f,a)=>a[0]==='login'?fakeChild(['Logged in using ChatGPT\n']):fakeChild([{type:'item.completed',item:{type:'agent_message',text:'寫到一半的回覆'}}])}).send(ctx(),{character,config:{}}))got.push(x)})(),/PROVIDER_STREAM_INCOMPLETE/);
+ assert.deepEqual(got,['寫到一半的回覆'],'the text reached the app before the error, so it is kept on screen');
+});
+test('review r2: usage recorded before 0.1.5 still shows known charges, and old zero rows on unpriced paid models count as unknown',async t=>{
+ const {models,ledger}=await setup(t);const m=models.add({...API,label:'Old',priceIn:undefined,priceOut:undefined,priceCached:undefined,limitMode:'none'},'o');
+ // Rows as 0.1.4 wrote them: no cost_source in the usage JSON.
+ const legacy=(usd,u)=>{const r=ledger.reserve({id:m.id,inputText:'',characterId:'x'});ledger.s.run("UPDATE provider_usage SET state='settled',actual_micros=?,usage=? WHERE id=?",Math.round(usd*1e6),u?JSON.stringify(u):null,r.id)};
+ legacy(0.007,{prompt_tokens:5,completion_tokens:1});legacy(0,{prompt_tokens:5,completion_tokens:1});
+ // A request refused before sending (now): settled at 0 and not counted as an unknown cost.
+ ledger.settle(ledger.reserve({id:m.id,inputText:'',characterId:'x'}).id,{actualUsd:0});
+ const s=ledger.summary(m.id);assert.equal(s.spentUsd,0.007);assert.equal(s.unknownCostCalls,1);
+});
+test('review r2 F2: a follow-up waiting in the model queue is checked again when it reaches the front',async t=>{
+ const calls=[];let release;const gate=new Promise(r=>release=r);
+ const {f,keys,post,get}=await appFixture(t,async(u,init)=>{const body=String(init.body);calls.push(body.includes('慢慢回答')?'slow':'other');if(body.includes('慢慢回答'))await gate;return sse([delta('好'),...done()])});
+ const m=(await post('/api/models',{...API,limitMode:'calls',limitCalls:50,limitPeriod:'day',allowPhones:true})).json();await keys.save(m.id,KEY);
+ assert.equal((await post('/api/characters/claude/config',{provider:m.id})).statusCode,200);
+ const roomA=(await post('/api/rooms',{title:'主機'})).json(),roomB=(await post('/api/rooms',{title:'手機'})).json();
+ const settle=async(rid,tid)=>{for(let i=0;i<400&&(await get(`/api/rooms/${rid}/turns`)).find(x=>x.id===tid).status==='running';i++)await new Promise(r=>setTimeout(r,10))};
+ await settle(roomA.id,(await post(`/api/rooms/${roomA.id}/messages`,{body:'先送一次',clientMsgId:'h0',members:['claude']})).json().turnId);
+ const code=(await post('/api/devices/code',{})).json().code,phone=await f.app.inject({method:'POST',url:'/api/pair',headers:{origin:'https://phone.example',host:'phone.example'},payload:{code,label:'Phone'}});
+ const ph={cookie:phone.headers['set-cookie'].split(';')[0],origin:'https://phone.example',host:'phone.example','x-chatroom-action':'1'};
+ const hold=(await post(`/api/rooms/${roomA.id}/messages`,{body:'慢慢回答',clientMsgId:'h1',members:['claude']})).json();
+ for(let i=0;i<100&&!calls.includes('slow');i++)await new Promise(r=>setTimeout(r,5));
+ f.mock.send=async function*(){yield '說完了 @測試綠'};
+ const turn=(await post(`/api/rooms/${roomB.id}/messages`,{body:'手機發的',clientMsgId:'p1',members:['blue'],followUp:{policy:'mention',limit:2,pool:['blue','claude']}},ph)).json();
+ for(let i=0;i<200;i++){const ms=await get(`/api/rooms/${roomB.id}/messages`);if(ms.some(x=>x.turn_id===turn.turnId&&x.character_id==='claude'))break;await new Promise(r=>setTimeout(r,5))}
+ assert.equal((await post(`/api/models/${m.id}`,{allowPhones:false})).json().allowPhones,false);
+ release();await settle(roomA.id,hold.turnId);await settle(roomB.id,turn.turnId);
+ assert.deepEqual(calls,['other','slow'],'the queued follow-up never reached the service');
+ const reply=(await get(`/api/rooms/${roomB.id}/messages`)).find(x=>x.turn_id===turn.turnId&&x.character_id==='claude');assert.equal(reply.status,'error');
+});
+
+test('review r3: a model edited while its key is read stops the request; a Codex CLI that cannot start fails the login check cleanly',async t=>{
+ const {models,ledger,keys}=await setup(t);const base={kind:'api',label:'OR',baseUrl:'https://openrouter.ai/api/v1',model:'qwen/qwen-plus',keyMode:'required',priceIn:1,priceOut:1};
+ const or=models.add({...base,limitMode:'calls',limitCalls:20,limitPeriod:'day',webSearch:true},'o');await keys.save(or.id,KEY);let sent=0;
+ const k={load:async id=>{models.update(or.id,{webSearch:false,limitMode:'usd',limitUsd:0.5},'o');return keys.load(id)}};
+ await assert.rejects(drain(new OpenAICompatibleConnector(or.id,{models,keys:k,ledger,fetchImpl:async()=>{sent++;return sse([delta('x'),...done()])}}).send(ctx(),{character,config:{}})),/MODEL_CHANGED/);
+ assert.equal(sent,0);assert.equal(ledger.summary(or.id).calls,0,'nothing reserved');
+ const dir=await tmp(),exe=join(dir,'codex.exe');await writeFile(exe,'x');const registry=new CliRegistry({directory:dir});await registry.set('codex',exe);
+ const xm=models.add({kind:'cli',label:'X',cli:'codex',model:'default'},'o');let execs=0;
+ await assert.rejects(drain(new CliConnector(xm.id,{models,ledger,registry,sandbox:dir,platform:'win32',spawnImpl:(f,a)=>{if(a[0]==='login')throw Object.assign(Error('spawn EACCES'),{code:'EACCES'});execs++;return fakeChild([])}}).send(ctx(),{character,config:{}})),/PROVIDER_CLI_LOGIN_UNKNOWN/);
+ assert.equal(execs,0);
+});
+test('0.1.5 test round: members show their model card\'s current model and 思考強度, not what was saved when assigned',async t=>{
+ const {keys,post,get}=await appFixture(t,async()=>sse([delta('好'),...done()]));
+ const m=(await post('/api/models',{...API,limitMode:'calls',limitCalls:5,limitPeriod:'day'})).json();await keys.save(m.id,KEY);
+ assert.equal((await post('/api/characters/claude/config',{provider:m.id})).statusCode,200);
+ assert.equal((await post(`/api/models/${m.id}`,{model:'deepseek-v4-pro',effort:'high'})).statusCode,200);
+ const c=(await get('/api/characters')).find(x=>x.id==='claude');
+ assert.equal(c.config.model,'deepseek-v4-pro');assert.equal(c.config.effort,'high');assert.deepEqual(c.capabilities.modelEfforts,{'deepseek-v4-pro':['high']});
 });

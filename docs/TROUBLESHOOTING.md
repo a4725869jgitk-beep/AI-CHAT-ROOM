@@ -64,6 +64,7 @@ App 上的錯誤：〈代碼或訊息〉
 - **本機模型（Ollama、LM Studio）連不到**（`PROVIDER_NETWORK_ERROR`）：確認它正在執行、網址的埠號正確（Ollama `11434`、LM Studio `1234`），模型 ID 和它顯示的一樣
 - **上限用完**（`MODEL_BUDGET_EXCEEDED`／`MODEL_CALL_LIMIT`）：卡片上「加值」，或等下個週期
 - **想看花了多少**：每張模型卡片顯示本月用量；房間裡的「本室調用紀錄」有每一則的細節
+- **回覆很慢**（尤其 Grok，一則要等一兩分鐘）：多半是模型在「想」——看不見的推理 token 占了大部分時間，對話越長想得越久。到模型卡片「編輯」把思考強度調成 low 或 medium（Grok 不指定時是 high）；Claude、Codex 同理。開網路搜尋也會多花時間
 - 詳細設定見 `docs/MODELS.md`
 
 ## 資料與備份
@@ -128,6 +129,16 @@ App 上的錯誤：〈代碼或訊息〉
 | `MODEL_CLI_INVALID` | 官方 CLI 只支援 claude 或 grok。 |
 | `MODEL_PRICE_INVALID` | 價格要填 0～1000 的數字（每百萬 token 美元）；官方 CLI 不需要價格。 |
 | `MODEL_PRICE_INCOMPLETE` | 輸入和輸出的價格要一起填，或都留空。 |
+| `PROVIDER_CLI_API_KEY_LOGIN` | Codex 是用 API key 登入（會走付費 API），App 不使用。PowerShell 執行 `codex logout`，再 `codex login` 用 ChatGPT 帳號登入；或 `Setup-Providers.cmd` 選 3 → codex 輸入 `LOGIN`。 |
+| `PROVIDER_CLI_LOGIN_UNKNOWN` | 看不出 Codex 的登入方式（狀態訊息改了或查詢逾時），為了避免改走付費 API 沒有送出。`Setup-Providers.cmd` 選 3 → codex 看登入狀態；仍然如此請回報 Codex 版本。 |
+| `MODEL_CHANGED` | 送出的同時模型設定剛被修改，這則沒有送出、不花費額度。再送一次即可。 |
+| `SENDER_PERMISSION_CHANGED` | 送出前最後一次檢查時，發送的裝置已被撤銷，或成員的模型已不允許這台裝置（例如剛關掉手機權限）。沒有送出、不花費額度。 |
+| `MODEL_SEARCH_USD_LIMIT` | 開網路搜尋的模型不能用金額上限（搜尋費用與結果長度沒有保證上限）。改用次數上限或不限制，或關掉網路搜尋。 |
+| `PROVIDER_STREAM_INCOMPLETE` | 回覆沒收到完成訊號就中斷：已收到的文字保留但標成未完成，不會自動接話。按「重試」。 |
+| `PROVIDER_REPLY_TRUNCATED` | 回覆達到「每則最多輸出 tokens」上限被截斷。「模型連線」→ 編輯 → 進階調高後重試。 |
+| `PROVIDER_REPLY_FILTERED` | 服務商的內容過濾中止了回覆。換個說法或改用其他模型。 |
+| `MODEL_EFFORT_INVALID` | 這個服務沒有你選的思考強度等級。改選清單裡的等級，或選「服務預設」。 |
+| `MODEL_SEARCH_UNSUPPORTED` | 這個模型的服務還不支援網路搜尋（目前支援 OpenRouter、Claude Code、Codex CLI）。取消「網路搜尋」再儲存。 |
 | `MODEL_MAX_OUTPUT_INVALID` | 最多輸出 tokens 要是 64～65536 的整數。 |
 | `MODEL_LIMIT_INVALID` | 使用上限設定不正確：金額 0.5～10000 美元（最多兩位小數），次數 1～100000 次，週期是每天或每月。 |
 | `MODEL_LIMIT_USD_NEEDS_API` | 官方 CLI 沒有金額可算，請改用次數上限或不限制。 |
@@ -160,3 +171,79 @@ App 上的錯誤：〈代碼或訊息〉
 | `CANCELLED` | 已取消。 |
 | `HOST_RESTART` | 主機重新啟動時這則回覆尚未完成，未自動重送。 |
 | `CONNECTOR_ERROR` | 連接器發生未分類的錯誤。 |
+
+## 其他錯誤代碼（備份、圖片、人格、裝置、登入、系統）
+
+這些代碼大多會直接顯示在畫面上。也可以在 App「說明」搜尋，或請 AI 代理執行 `Agent.cmd docs --search 代碼`。
+
+| 代碼 | 說明與做法 |
+|---|---|
+| `CONTEXT_PREVIEW_BUSY` | 同時開了太多脈絡匯入預覽。等幾分鐘讓舊的預覽過期，或重新整理後再匯入一次。 |
+| `EXPORT_MEMBER_INVALID` | 匯出房間紀錄時選的成員不正確。重新整理後再選一次。 |
+| `EXPORT_RANGE_INVALID` | 匯出的起訖日期格式不對。用日期選擇器重新選。 |
+| `MEDIA_CONFIRMATION_REQUIRED` | 刪除圖片要輸入確認字 DELETE_IMAGE。 |
+| `MEDIA_IMAGE_INVALID` | 圖片檔損壞或不是真正的圖片。換一個檔案（PNG、JPEG、WebP、GIF）。 |
+| `MEDIA_IMAGE_TOO_LARGE` | 圖片太大。先縮小或壓縮再上傳。 |
+| `MEDIA_IN_USE` | 這張圖片正被頭像、立繪、服裝或背景使用。先在「外觀與圖片」改用別張，再刪除。 |
+| `MEDIA_LABEL_INVALID` | 圖片名稱太長或有 < > 等不允許的符號。 |
+| `MEDIA_LIBRARY_FULL` | 圖片庫已滿（張數或總大小達上限）。刪除不用的圖片再上傳。 |
+| `MEDIA_NOT_FOUND` | 找不到這張圖片（可能已被刪除）。重新整理後再試。 |
+| `MEDIA_OPERATION_INVALID` | 圖片操作不正確。重新整理後再試。 |
+| `MEDIA_SETTINGS_CONFLICT` | 外觀設定剛被另一個視窗或裝置改過。重新整理，再改一次。 |
+| `MEDIA_TARGET_INVALID` | 要套用圖片的成員或房間不存在（可能已封存或刪除）。重新整理後再選。 |
+| `MEDIA_TYPE_UNSUPPORTED` | 不支援這種圖片格式。請用 PNG、JPEG、WebP 或 GIF。 |
+| `MOCK_FAILURE` | 故障注入「模擬中途失敗」的結果（只發生在模擬成員）。把選項改回「正常」。 |
+| `MOCK_TIMEOUT` | 故障注入「模擬逾時」的結果（只發生在模擬成員）。把選項改回「正常」。 |
+| `PAID_API_DISABLED_NO_CONSENT` | 模擬回覆收到了付費設定，已擋下。重新指定成員使用的模型。 |
+| `UNSUPPORTED_CAPABILITY` / `UNSUPPORTED_MODEL_OR_EFFORT` | 模擬回覆不支援這個模型或強度組合。「本次覆蓋」改回「各自預設強度」。 |
+| `PERSONA_CONFIRMATION_REQUIRED` | 匯入或還原人格要輸入確認字 SAVE_PERSONAS。 |
+| `PERSONA_IMPORT_INVALID` | 人格匯入的內容格式不對或太大。用「匯出人格」產生的 JSON，或貼純文字。 |
+| `PERSONA_PREVIEW_BUSY` / `PERSONA_PREVIEW_EXPIRED` | 人格預覽太多或已過期。重新產生預覽再確認。 |
+| `PERSONA_VERSION_CONFLICT` | 人格在預覽之後被改過。重新產生預覽再確認。 |
+| `PERSONA_VERSION_NOT_FOUND` | 要還原的人格版本不存在。重新整理後再選。 |
+| `PROVIDER_CLI_CONFIG_INVALID` | 官方 CLI 的登記檔損壞。Setup-Providers.cmd 選 3 重新登記。 |
+| `PROVIDER_CLI_INVALID` / `PROVIDER_CLI_PATH_INVALID` | 登記的 CLI 名稱或路徑不正確（要是 claude.exe／grok.exe／codex.exe 的完整路徑）。Setup-Providers.cmd 選 3 重新登記。 |
+| `PROVIDER_ERROR` | 模型服務回了無法分類的錯誤。稍後重試；持續發生請看服務商狀態頁。 |
+| `PROVIDER_KEY_INDEX_INVALID` / `PROVIDER_KEY_INVALID` / `PROVIDER_KEY_PROVIDER_INVALID` | API key 的保存資料有問題。Setup-Providers.cmd 選 1 重新輸入那把 key（舊的加密檔保留）。 |
+| `PROVIDER_QUEUE_FULL` / `PROVIDER_QUEUE_TIMEOUT` | 同一個模型同時有太多回覆在排隊，或排太久。等前面的回覆結束再送，或按「重試此成員」。 |
+| `SESSION_COOKIE_MISSING` / `SESSION_COOKIE_INVALID` / `SESSION_DEVICE_NOT_FOUND` / `SESSION_EXPIRED` / `SESSION_REVOKED` / `SESSION_UNKNOWN` | 這台裝置的登入不存在、過期或已被撤銷。重新配對（見 PAIRING.md）。 |
+| `SESSION_IDENTITY_INVALID` | 主機的身分資料損壞。用最近的備份還原到新資料夾，或回報問題。 |
+| `SYSTEM_BACKUP_PATH_REQUIRED` | 還沒設定備份資料夾。到「備份與還原」先設定。 |
+| `SYSTEM_BACKUP_BUSY` | 另一個備份、還原或刪除正在進行。等它完成再試。 |
+| `SYSTEM_BACKUP_CHANGED` | 預覽之後備份資料夾裡的內容變了。重新產生預覽。 |
+| `SYSTEM_BACKUP_DELETE_CONFIRMATION_REQUIRED` | 刪除備份要輸入確認字 DELETE_SELECTED_BACKUPS，份數也要正確。 |
+| `SYSTEM_BACKUP_DELETE_PREVIEW_EXPIRED` / `SYSTEM_RESTORE_PREVIEW_EXPIRED` | 預覽已過期。重新產生預覽再確認。 |
+| `SYSTEM_BACKUP_DELETE_UNEXPECTED` | 備份資料夾裡有 App 不認得的檔案，為了安全沒有刪除。自己確認那些檔案後再處理。 |
+| `SYSTEM_BACKUP_DELETE_FAILED` | 有一份備份沒刪成（可能被其他程式開著）。關掉占用的程式再試。 |
+| `SYSTEM_BACKUP_HASH_MISMATCH` / `SYSTEM_BACKUP_INVALID` | 備份檔不完整或被改過，不能用來還原。換另一份備份。 |
+| `SYSTEM_BACKUP_LIMIT` | 備份資料夾裡的檔案太多。換一個專用的空資料夾。 |
+| `SYSTEM_RESTORE_CONFIRMATION_REQUIRED` | 還原要輸入確認字 RESTORE_SYSTEM_BACKUP。 |
+| `SYSTEM_DESTINATION_EXISTS` | 還原的目標資料夾已經存在。選一個還不存在的新資料夾。 |
+| `SYSTEM_NETWORK_PATH_REJECTED` / `SYSTEM_PATH_UNSAFE` / `SYSTEM_VOLUME_UNVERIFIED` / `WINDOWS_LOCAL_PATH_REQUIRED` | 只能用這台電腦本機磁碟上的一般資料夾（不能是網路磁碟、捷徑或特殊路徑）。 |
+| `SYSTEM_PATH_PROTECTED` | 不能把備份或還原放在程式資料夾或資料資料夾裡。選別的資料夾。 |
+| `SYSTEM_SETTINGS_CONFLICT` / `SYSTEM_SETTINGS_INVALID` | 備份設定剛被改過或數值不正確（保留份數 1～50）。重新整理後再設定。 |
+| `SYSTEM_BATCH_CHANGED` / `SYSTEM_BATCH_INVALID` / `SYSTEM_BATCH_EMPTY` | 批次記憶在預覽後變了、不存在，或沒有可處理的項目（看起來像密碼的內容會被略過）。重新產生預覽。 |
+| `SYSTEM_BATCH_CONFIRMATION_REQUIRED` | 批次校對／批准要輸入 REVIEW_MEMORY_BATCH 或 APPROVE_MEMORY_BATCH。 |
+| `SYSTEM_BATCH_REVIEW_REQUIRED` | 記憶要先校對才能批准。先執行批次校對。 |
+| `SYSTEM_CANDIDATE_WITHDRAW_DENIED` | 這筆記憶已經批准或不存在，不能用「撤回候選」。已批准的請用「撤回」或「更正」。 |
+| `SYSTEM_DEVICE_CONFIRMATION_REQUIRED` | 撤銷裝置要輸入確認字 REVOKE_SELECTED_DEVICES。 |
+| `SYSTEM_DEVICE_SELECTION_CHANGED` / `SYSTEM_DEVICE_SELECTION_INVALID` | 選的裝置在預覽後變了，或選到了目前這台。重新選擇。 |
+| `SYSTEM_PREVIEW_BUSY` / `SYSTEM_PREVIEW_EXPIRED` | 預覽太多或已過期。重新產生預覽再確認。 |
+| `SYSTEM_PURGE_CONFIRMATION_REQUIRED` | 永久清除要輸入確認字 PURGE_RECYCLED_ROOMS，房間數也要正確。 |
+| `SYSTEM_PURGE_CHANGED` / `SYSTEM_PURGE_INVALID` | 要清除的房間在預覽後變了，或不在回收區。重新整理後再選。 |
+| `SYSTEM_PURGE_APPROVED_MEMORY` | 房間裡有已批准的長期記憶，不能永久清除。先撤回那些記憶。 |
+| `SYSTEM_PURGE_REFERENCED` | 別的房間的記憶引用了這個房間的訊息，不能永久清除。先處理那些記憶。 |
+| `SYSTEM_ROOM_BUSY` | 這個房間還有回覆在進行中。等它結束（或取消本輪）再操作。 |
+| `SYSTEM_ROOM_CHANGED` / `SYSTEM_ROOM_INVALID` | 房間在預覽後變了或不存在。重新整理後再試。 |
+| `SYSTEM_ROOM_CONFIRMATION_REQUIRED` | 刪除房間要輸入確認字 DELETE_ROOM。 |
+| `SYSTEM_SELECTION_CHANGED` / `SYSTEM_SELECTION_INVALID` / `SYSTEM_SELECTION_EMPTY` / `SYSTEM_SELECTION_LIMIT` | 選取的訊息在預覽後變了、不正確、是空的，或超過 10000 則。重新選取。 |
+| `SYSTEM_SELECTION_CONFIRMATION_REQUIRED` | 存成記憶候選要輸入確認字 SAVE_MEMORY_DRAFTS。 |
+| `SYSTEM_SELECTION_SENSITIVE` | 選取的訊息裡有看起來像密碼或 API key 的內容，已擋下。取消勾選那則訊息。 |
+| `SYSTEM_OPERATION_FAILED` | 系統操作失敗（沒有更詳細的代碼）。重試；持續發生請把黑色視窗的訊息一起回報。 |
+| `DPAPI_FAILED` / `DPAPI_TIMEOUT` / `DPAPI_UNAVAILABLE` / `DPAPI_RESPONSE_LIMIT` / `WINDOWS_DPAPI_REQUIRED` | Windows 的金鑰加密（DPAPI）無法使用。確認是在同一個 Windows 帳號下執行；在 Windows 以外不能保存 key。 |
+| `VAULT_CIPHER_INVALID` / `VAULT_DECRYPT_INVALID` / `VAULT_FILE_LIMIT` / `VAULT_ID_INVALID` / `VAULT_INPUT_INVALID` / `VAULT_INPUT_LIMIT` / `VAULT_PURPOSE_INVALID` / `VAULT_RECORD_INVALID` | 加密保存的 key 檔讀不出來（可能換了 Windows 帳號或檔案損壞）。Setup-Providers.cmd 選 1 重新輸入 key。 |
+| `TAILSCALE_STATUS_UNREADABLE` | 讀不到 Tailscale 狀態。確認 Tailscale 已安裝、開啟並登入，再執行 Setup-Phone.cmd。 |
+| `PHONE_SETUP_FAILED` / `PROVIDER_SETUP_FAILED` / `AGENT_FAILED` | Setup-Phone.cmd／Setup-Providers.cmd／Agent.cmd 遇到未分類的錯誤。重試；持續發生請把黑色視窗的訊息一起回報。 |
+| `APP_WINDOW_URL_INVALID` | App 視窗的網址不正確（只開本機 127.0.0.1）。用 Open-App.cmd 重新打開。 |
+| `INVALID_QUEUE_TIMEOUT` | 排隊等待時間的設定值不正確（1～300000 毫秒）。檢查進階環境變數設定。 |
+| `UNSAFE_PATH` | 資料夾路徑包含捷徑或不是一般資料夾。改用一般資料夾。 |

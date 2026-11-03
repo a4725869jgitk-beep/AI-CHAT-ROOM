@@ -53,7 +53,7 @@ test('member context store: preview/save with confirmation, append-only versions
 test('app: imported context reaches only that member, the two-week window is pinned per turn, 查： adds excerpts for that one message, history window jumps in steps of 40',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ctx-app-')),vault=new FakeVault(),keysDir=join(root,'provider-keys');const bodies=[];
  const fetchImpl=async(u,init)=>{bodies.push(JSON.parse(init.body));return sse([delta('收到'),{choices:[],usage:{prompt_tokens:10,completion_tokens:2}},'data: [DONE]\n\n'])};
- const f=await createApp({dbFile:join(root,'chatroom.sqlite'),pairCode:'owner-code',origins:['http://localhost'],delayMs:1,providerFactory:({store,dataDir})=>createProviderServices({store,dataDir,keys:new ProviderKeyStore({directory:keysDir,vault}),fetchImpl})});t.after(()=>f.app.close());
+ const f=await createApp({random:()=>0,dbFile:join(root,'chatroom.sqlite'),pairCode:'owner-code',origins:['http://localhost'],delayMs:1,providerFactory:({store,dataDir})=>createProviderServices({store,dataDir,keys:new ProviderKeyStore({directory:keysDir,vault}),fetchImpl})});t.after(()=>f.app.close());
  const owner=await f.app.inject({method:'POST',url:'/api/pair',payload:{code:'owner-code',label:'Owner'}}),headers={cookie:owner.headers['set-cookie'].split(';')[0],origin:'http://localhost','x-chatroom-action':'1'};
  const post=async(url,payload)=>{const r=await f.app.inject({method:'POST',url,headers,payload});assert.equal(r.statusCode,200,url+' '+r.body);return r.json()};
  const model=await post('/api/models',{kind:'api',label:'DeepSeek',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',keyMode:'required'});

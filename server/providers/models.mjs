@@ -17,6 +17,10 @@ const LABEL_BAD=/[\x00-\x1f<>]/;
 const API_MODEL=/^[A-Za-z0-9._:/@+-]{1,120}$/;
 const CLI_MODEL=/^[A-Za-z0-9._:-]{1,80}$/;
 export const CLIS=Object.freeze(['claude','grok','codex']);
+// 0.1.5 思考強度 and 網路搜尋, per model row. null = the service's own default. Only options the service really has are offered.
+export const EFFORTS=Object.freeze({api:['none','minimal','low','medium','high','xhigh'],claude:['low','medium','high','xhigh','max'],codex:['none','minimal','low','medium','high','xhigh','max'],grok:['low','medium','high','xhigh']});
+// Web search: Claude Code (WebSearch/WebFetch tools), Codex (live search) and OpenRouter (its web plugin, billed per request).
+export const searchSupported=(kind,cli,baseUrl)=>kind==='cli'?cli==='claude'||cli==='codex':(()=>{try{return new URL(baseUrl).hostname==='openrouter.ai'}catch{return false}})();
 const LOOPBACK=new Set(['localhost','127.0.0.1','[::1]','::1']);
 
 // Form fill-ins only (no prices: they change; the owner copies them from the provider's page).
@@ -81,6 +85,9 @@ export class ModelStore{
   CREATE TABLE IF NOT EXISTS model_topups(id TEXT PRIMARY KEY,model_id TEXT NOT NULL,period TEXT NOT NULL,unit TEXT NOT NULL,amount REAL NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL);
   CREATE TRIGGER IF NOT EXISTS model_topups_no_update BEFORE UPDATE ON model_topups BEGIN SELECT RAISE(ABORT,'top-ups are append-only'); END;
   CREATE TRIGGER IF NOT EXISTS model_topups_no_delete BEFORE DELETE ON model_topups BEGIN SELECT RAISE(ABORT,'top-ups are append-only'); END;`);
+  const cols=store.all('PRAGMA table_info(models)').map(c=>c.name);
+  if(!cols.includes('effort'))store.db.exec('ALTER TABLE models ADD COLUMN effort TEXT');
+  if(!cols.includes('web_search'))store.db.exec('ALTER TABLE models ADD COLUMN web_search INTEGER NOT NULL DEFAULT 0');
   this.migrateLegacy();
  }
  log(id,action,body,actor){this.s.run('INSERT INTO model_history(model_id,action,body,actor,at) VALUES(?,?,?,?,?)',id,action,JSON.stringify(body),actor,now())}
@@ -117,6 +124,12 @@ export class ModelStore{
   const limitBody=!prev?b:{limitMode:b.limitMode??prev.limit_mode,limitUsd:b.limitUsd!==undefined?b.limitUsd:prev.limit_usd,limitCalls:b.limitCalls!==undefined?b.limitCalls:prev.limit_calls,limitPeriod:b.limitPeriod??prev.limit_period??undefined};
   Object.assign(out,limitFrom(limitBody,kind,prices));
   const phones=b.allowPhones!==undefined?b.allowPhones:prev?!!prev.allow_phones:false;if(typeof phones!=='boolean')throw fail('MODEL_INVALID');out.allow_phones=phones?1:0;
+  const effort=b.effort!==undefined?(b.effort===''?null:b.effort):prev?prev.effort??null:null;
+  if(effort!==null&&!(EFFORTS[kind==='api'?'api':out.cli]||[]).includes(effort))throw fail('MODEL_EFFORT_INVALID');out.effort=effort;
+  const search=b.webSearch!==undefined?b.webSearch:prev?!!prev.web_search:false;if(typeof search!=='boolean')throw fail('MODEL_INVALID');
+  if(search&&!searchSupported(kind,out.cli,out.base_url))throw fail('MODEL_SEARCH_UNSUPPORTED');
+  // 0.1.5-r2: search fees and result length have no enforced upper bound, so a USD budget could not be kept.
+  if(search&&out.limit_mode==='usd')throw fail('MODEL_SEARCH_USD_LIMIT');out.web_search=search?1:0;
   return out;
  }
  add(b,actor){
@@ -124,14 +137,14 @@ export class ModelStore{
   const c=this.columns(b);
   if(this.s.one('SELECT id FROM models WHERE label=? AND archived=0',c.label))throw fail('MODEL_LABEL_TAKEN',409);
   const id=this.newId(c.label),at=now();
-  this.s.transaction(()=>{this.s.run('INSERT INTO models(id,label,kind,base_url,model,cli,key_mode,key_ref,price_in,price_out,price_cached,max_output,limit_mode,limit_usd,limit_calls,limit_period,allow_phones,paused,archived,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)',id,c.label,c.kind,c.base_url,c.model,c.cli,c.key_mode,c.key_ref,c.price_in,c.price_out,c.price_cached,c.max_output,c.limit_mode,c.limit_usd,c.limit_calls,c.limit_period,c.allow_phones,at,at);this.log(id,'add',c,actor)});
+  this.s.transaction(()=>{this.s.run('INSERT INTO models(id,label,kind,base_url,model,cli,key_mode,key_ref,price_in,price_out,price_cached,max_output,limit_mode,limit_usd,limit_calls,limit_period,allow_phones,paused,archived,created_at,updated_at,effort,web_search) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?)',id,c.label,c.kind,c.base_url,c.model,c.cli,c.key_mode,c.key_ref,c.price_in,c.price_out,c.price_cached,c.max_output,c.limit_mode,c.limit_usd,c.limit_calls,c.limit_period,c.allow_phones,at,at,c.effort,c.web_search);this.log(id,'add',c,actor)});
   return this.get(id);
  }
  update(id,b,actor){
   const prev=this.require(id),c=this.columns(b,prev);
   if(c.label!==prev.label&&this.s.one('SELECT id FROM models WHERE label=? AND archived=0 AND id<>?',c.label,id))throw fail('MODEL_LABEL_TAKEN',409);
   if(prev.key_mode==='required'&&c.key_mode==='none'&&this.s.one('SELECT id FROM models WHERE key_ref=? AND archived=0',id))throw fail('MODEL_KEY_SHARED',409);
-  this.s.transaction(()=>{this.s.run('UPDATE models SET label=?,base_url=?,model=?,cli=?,key_mode=?,key_ref=?,price_in=?,price_out=?,price_cached=?,max_output=?,limit_mode=?,limit_usd=?,limit_calls=?,limit_period=?,allow_phones=?,updated_at=? WHERE id=?',c.label,c.base_url,c.model,c.cli,c.key_mode,c.key_ref,c.price_in,c.price_out,c.price_cached,c.max_output,c.limit_mode,c.limit_usd,c.limit_calls,c.limit_period,c.allow_phones,now(),id);this.log(id,'update',c,actor)});
+  this.s.transaction(()=>{this.s.run('UPDATE models SET label=?,base_url=?,model=?,cli=?,key_mode=?,key_ref=?,price_in=?,price_out=?,price_cached=?,max_output=?,limit_mode=?,limit_usd=?,limit_calls=?,limit_period=?,allow_phones=?,effort=?,web_search=?,updated_at=? WHERE id=?',c.label,c.base_url,c.model,c.cli,c.key_mode,c.key_ref,c.price_in,c.price_out,c.price_cached,c.max_output,c.limit_mode,c.limit_usd,c.limit_calls,c.limit_period,c.allow_phones,c.effort,c.web_search,now(),id);this.log(id,'update',c,actor)});
   return this.get(id);
  }
  setPaused(id,paused,actor){const m=this.require(id);if(typeof paused!=='boolean')throw fail('MODEL_INVALID');this.s.transaction(()=>{this.s.run('UPDATE models SET paused=?,updated_at=? WHERE id=?',paused?1:0,now(),m.id);this.log(m.id,paused?'pause':'resume',{},actor)});return this.get(id)}

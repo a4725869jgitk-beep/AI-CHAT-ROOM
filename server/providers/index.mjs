@@ -1,5 +1,5 @@
 import {resolve} from 'node:path';
-import {ModelStore,MODEL_EXAMPLES} from './models.mjs';
+import {ModelStore,MODEL_EXAMPLES,EFFORTS,searchSupported} from './models.mjs';
 import {ProviderKeyStore} from './keys.mjs';
 import {ModelLedger} from './ledger.mjs';
 import {OpenAICompatibleConnector} from './http-connector.mjs';
@@ -22,13 +22,13 @@ export function createProviderServices({store,dataDir,keys,registry,fetchImpl,sp
  }
  async function view(){
   const all=models.list(),keyStatus=await keys.status(all.map(m=>m.id)).catch(()=>({})),cli=await registry.read().catch(()=>({}));
-  return {examples:MODEL_EXAMPLES,models:all.map(m=>{
+  return {examples:MODEL_EXAMPLES,efforts:EFFORTS,models:all.map(m=>{
    const keyOwner=models.keyOwner(m),keyState=keyOwner?{required:true,owner:keyOwner,ownerLabel:keyOwner===m.id?m.label:models.get(keyOwner)?.label||keyOwner,...(keyStatus[keyOwner]||{present:false})}:{required:false};
    const ready=m.kind==='cli'?!!cli[m.cli]?.path:!keyOwner||!!keyState.present;
    return {id:m.id,label:m.label,kind:m.kind,baseUrl:m.base_url,model:m.model,cli:m.cli,keyMode:m.key_mode,keyFrom:m.key_ref,
     prices:{in:m.price_in,out:m.price_out,cached:m.price_cached},maxOutputTokens:m.max_output,
     limit:{mode:m.limit_mode,usd:m.limit_usd,calls:m.limit_calls,period:m.limit_period},
-    allowPhones:!!m.allow_phones,firstSendDone:models.firstSendDone(m.id),paused:!!m.paused,archived:!!m.archived,
+    allowPhones:!!m.allow_phones,effort:m.effort??null,webSearch:!!m.web_search,searchSupported:searchSupported(m.kind,m.cli,m.base_url),firstSendDone:models.firstSendDone(m.id),paused:!!m.paused,archived:!!m.archived,
     billingMode:models.billingMode(m),key:keyState,cliPath:m.kind==='cli'?cli[m.cli]?.path||null:undefined,ready,
     users:models.users(m.id),usage:ledger.summary(m.id),createdAt:m.created_at,updatedAt:m.updated_at}})};
  }
